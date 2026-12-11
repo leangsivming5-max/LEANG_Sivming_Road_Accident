@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}New accident report{% endblock %}
+{% block content %}
+<h1>New accident report</h1>
+<p class="hint">Report what you saw. Injured people sent to a hospital trigger an alert to that hospital.</p>
+
+{% if errors %}
+<div class="errors"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form method="post">
+  <section>
+    <h2>1. About you</h2>
+    <div class="grid">
+      <label>Your name<input name="reporter_name" value="{{ form.get('reporter_name', '') }}" required></label>
+      <label>Phone<input name="reporter_phone" value="{{ form.get('reporter_phone', '') }}" inputmode="numeric" required></label>
+      <label>You are
+        <select name="reporter_type" required>
+          <option value="">Choose</option>
+          {% for t in reporter_types %}<option value="{{ t }}" {% if form.get('reporter_type') == t %}selected{% endif %}>{{ t.title() }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. The accident</h2>
+    <div class="grid">
+      <label>When<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}" required></label>
+      <label>District
+        <select name="district_id" required>
+          <option value="">Choose</option>
+          {% for id, name in districts %}<option value="{{ id }}" {% if form.get('district_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Road (optional)
+        <select name="road_id">
+          <option value="">Not sure</option>
+          {% for id, code in roads %}<option value="{{ id }}" {% if form.get('road_id') == id|string %}selected{% endif %}>{{ code }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Main cause
+        <select name="main_cause" required>
+          <option value="">Choose</option>
+          {% for c in causes %}<option value="{{ c }}" {% if form.get('main_cause') == c %}selected{% endif %}>{{ c.replace('_', ' ').title() }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Weather
+        <select name="weather" required>
+          {% for w in weather %}<option value="{{ w }}" {% if form.get('weather') == w %}selected{% endif %}>{{ w.title() }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Latitude (optional)<input name="latitude" value="{{ form.get('latitude', '') }}" placeholder="11.5564"></label>
+      <label>Longitude (optional)<input name="longitude" value="{{ form.get('longitude', '') }}" placeholder="104.9282"></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Vehicles</h2>
+    <p class="hint">Fill in one row per vehicle. Leave the type empty for rows you do not need.</p>
+    {% for i in range(max_vehicles) %}
+    <div class="row grid">
+      <label>Vehicle {{ i + 1 }} type
+        <select name="vehicle_type_{{ i }}">
+          <option value="">-</option>
+          {% for t in vehicle_types %}<option value="{{ t }}" {% if form.get('vehicle_type_' ~ i) == t %}selected{% endif %}>{{ t.replace('_', ' ').title() }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Plate number (optional)<input name="plate_{{ i }}" value="{{ form.get('plate_' ~ i, '') }}" placeholder="PP 2A-1234"></label>
+    </div>
+    {% endfor %}
+  </section>
+
+  <section>
+    <h2>4. Victims</h2>
+    <p class="hint">Fill in one row per injured or killed person. Leave the severity empty for rows you do not need.</p>
+    {% for i in range(max_victims) %}
+    <div class="row grid">
+      <label>Victim {{ i + 1 }} severity
+        <select name="severity_{{ i }}">
+          <option value="">-</option>
+          {% for s in severities %}<option value="{{ s }}" {% if form.get('severity_' ~ i) == s %}selected{% endif %}>{{ s.title() }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Role
+        <select name="role_{{ i }}">
+          <option value="">-</option>
+          {% for r in roles %}<option value="{{ r }}" {% if form.get('role_' ~ i) == r %}selected{% endif %}>{{ r.title() }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>On vehicle
+        <select name="victim_vehicle_{{ i }}">
+          <option value="">- (pedestrian)</option>
+          {% for v in range(max_vehicles) %}<option value="{{ v }}" {% if form.get('victim_vehicle_' ~ i) == v|string %}selected{% endif %}>Vehicle {{ v + 1 }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Helmet worn
+        <select name="helmet_{{ i }}">
+          <option value="">Not a motorbike / unknown</option>
+          <option value="yes" {% if form.get('helmet_' ~ i) == 'yes' %}selected{% endif %}>Yes</option>
+          <option value="no" {% if form.get('helmet_' ~ i) == 'no' %}selected{% endif %}>No</option>
+        </select>
+      </label>
+      <label>Name (optional)<input name="victim_name_{{ i }}" value="{{ form.get('victim_name_' ~ i, '') }}"></label>
+      <label>Age (optional)<input name="age_{{ i }}" value="{{ form.get('age_' ~ i, '') }}" inputmode="numeric"></label>
+      <label>Sex
+        <select name="sex_{{ i }}">
+          <option value="">Unknown</option>
+          <option value="M" {% if form.get('sex_' ~ i) == 'M' %}selected{% endif %}>M</option>
+          <option value="F" {% if form.get('sex_' ~ i) == 'F' %}selected{% endif %}>F</option>
+        </select>
+      </label>
+      <label>Taken to hospital
+        <select name="hospital_{{ i }}">
+          <option value="">None</option>
+          {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_' ~ i) == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    {% endfor %}
+  </section>
+
+  <button type="submit">Submit report</button>
+</form>
+{% endblock %}

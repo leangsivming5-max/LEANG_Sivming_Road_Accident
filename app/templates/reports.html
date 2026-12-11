@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Latest reports{% endblock %}
+{% block content %}
+<h1>Latest reports</h1>
+<section>
+  <table>
+    <thead><tr><th>#</th><th>When</th><th>Where</th><th>Cause</th><th>Status</th><th>Victims</th><th>Deaths</th></tr></thead>
+    <tbody>
+    {% for id, occurred, place, cause, status, victims, deaths in rows %}
+      <tr>
+        <td>{{ id }}</td>
+        <td>{{ occurred.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{{ place }}</td>
+        <td>{{ cause.replace('_', ' ').title() }}</td>
+        <td>{{ status.title() }}</td>
+        <td>{{ victims }}</td>
+        <td>{{ deaths }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Report saved{% endblock %}
+{% block content %}
+<div class="ok">
+  <h1>Report #{{ accident_id }} saved</h1>
+  <p>{{ report.vehicles|length }} vehicle(s) and {{ report.victims|length }} victim(s) recorded.</p>
+</div>
+
+<section>
+  <h2>Hospital alerts</h2>
+  {% if alerts %}
+  <ul>{% for name, count in alerts %}<li><strong>{{ name }}</strong>: {{ count }} injured person(s) on the way</li>{% endfor %}</ul>
+  {% else %}
+  <p class="hint">No injured person was sent to a hospital, so no alert was sent.</p>
+  {% endif %}
+</section>
+
+<p><a href="{{ url_for('report_form') }}">Make another report</a> · <a href="{{ url_for('latest_reports') }}">See latest reports</a></p>
+{% endblock %}
