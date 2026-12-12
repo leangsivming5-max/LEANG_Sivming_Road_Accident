@@ -130,7 +130,7 @@ Open **http://localhost:5000** and sign in as the admin.
 2. The admin opens **Users** and checks the person really holds that role, for example by calling their hospital or police station. Then the admin clicks **Approve** or **Reject**.
 3. The user can now sign in.
 
-Password rules: at least 8 characters, at least one number, not a common password, and not containing the username.
+Password rules: at least 8 characters, including at least one number.
 After 5 wrong passwords the account is locked for 15 minutes. The admin can unlock it.
 
 ### Roles
