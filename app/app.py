@@ -13,10 +13,12 @@ Run from the project folder, with the .venv active:
 Then open http://localhost:5000
 """
 
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pg8000.native
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
@@ -32,6 +34,9 @@ from security import (
 )
 
 ICT = timezone(timedelta(hours=7))  # Cambodia time
+
+# Checked when the username does not exist, so a wrong username takes as long as a wrong password.
+DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 CAUSES = ["SPEEDING", "DRUNK_DRIVING", "OVERTAKING", "NO_RIGHT_OF_WAY", "ROAD_CONDITION", "OTHER"]
@@ -105,6 +110,20 @@ def audit(username, event_type, detail=None):
     )
 
 
+def password_stamp(password_hash):
+    """Short fingerprint of the stored hash, kept in the session.
+    When the password changes the stamp changes, so every older session stops working."""
+    return hashlib.sha256(password_hash.encode()).hexdigest()[:16]
+
+
+def safe_next(target):
+    """Only follow ?next= to a page on this site (blocks //evil.com and /\\evil.com)."""
+    if not target.startswith("/") or "\\" in target:
+        return url_for("home")
+    parsed = urlparse(target)
+    return target if not parsed.scheme and not parsed.netloc else url_for("home")
+
+
 app = Flask(__name__)
 app.secret_key = ENV.get("FLASK_SECRET_KEY", "")
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
@@ -126,16 +145,18 @@ def load_user_and_check_csrf():
         found = rows_as_dicts(
             db(),
             "SELECT u.user_id, u.username, u.full_name, u.phone, u.role, u.reporter_type, u.hospital_id, "
-            "h.name AS hospital_name FROM app_users u LEFT JOIN hospitals h USING (hospital_id) "
+            "u.password_hash, h.name AS hospital_name FROM app_users u LEFT JOIN hospitals h USING (hospital_id) "
             "WHERE u.user_id = :id AND u.status = 'ACTIVE'",
             id=user_id,
         )
-        if found:
+        if found and secrets.compare_digest(session.get("pw", ""), password_stamp(found[0]["password_hash"])):
             g.user = found[0]
+            del g.user["password_hash"]
         else:
-            session.clear()  # account disabled or removed
+            session.clear()  # account disabled or removed, or password changed since this sign-in
     if request.method == "POST":
-        if not session.get("csrf") or request.form.get("csrf") != session["csrf"]:
+        sent = request.form.get("csrf", "")
+        if not session.get("csrf") or not secrets.compare_digest(sent, session["csrf"]):
             abort(400, "Form expired. Go back, reload the page and try again.")
 
 
@@ -253,10 +274,12 @@ def login():
         )
         now = datetime.now(ICT)
         account = found[0] if found else None
+        # Always run the slow hash check, even for unknown usernames, so timing does not reveal which exist.
+        password_ok = verify_password(account["password_hash"] if account else DUMMY_HASH, password)
         if account and account["locked_until"] and account["locked_until"] > now:
             error = f"Too many wrong passwords. Try again after {account['locked_until'].astimezone(ICT):%H:%M}."
             audit(username, "LOGIN_BLOCKED", "account locked")
-        elif account and verify_password(account["password_hash"], password):
+        elif account and password_ok:
             if account["status"] == "PENDING":
                 error = "Your account is waiting for admin approval."
             elif account["status"] != "ACTIVE":
@@ -270,9 +293,9 @@ def login():
                 audit(username, "LOGIN_OK")
                 session.clear()  # new session on sign-in
                 session["user_id"] = account["user_id"]
+                session["pw"] = password_stamp(account["password_hash"])
                 session.permanent = True
-                target = request.args.get("next", "")
-                return redirect(target if target.startswith("/") and not target.startswith("//") else url_for("home"))
+                return redirect(safe_next(request.args.get("next", "")))
         else:
             # Same message whether the username exists or not, so accounts cannot be guessed.
             error = "Wrong username or password."
@@ -316,11 +339,14 @@ def change_password():
         if not errors and verify_password(current, new):
             errors.append("Choose a password different from the current one.")
         if not errors:
+            new_hash = hash_password(new)
             db().run(
                 "UPDATE app_users SET password_hash = :h WHERE user_id = :id",
-                h=hash_password(new),
+                h=new_hash,
                 id=g.user["user_id"],
             )
+            # Keep this session signed in; every other session for this account is now signed out.
+            session["pw"] = password_stamp(new_hash)
             audit(g.user["username"], "PASSWORD_CHANGED")
             flash("Your password was changed.")
             return redirect(url_for("home"))
