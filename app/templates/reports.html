@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Latest reports{% endblock %}
 {% block content %}
-<h1>Latest reports</h1>
+<h1>{{ "My reports" if only_mine else "Latest reports" }}</h1>
 <section>
   <table>
     <thead><tr><th>#</th><th>When</th><th>Where</th><th>Cause</th><th>Status</th><th>Victims</th><th>Deaths</th></tr></thead>
     <tbody>
     {% for id, occurred, place, cause, status, victims, deaths in rows %}
       <tr>
-        <td>{{ id }}</td>
+        <td><a href="{{ url_for('accident_detail', accident_id=id) }}">#{{ id }}</a></td>
         <td>{{ occurred.strftime('%Y-%m-%d %H:%M') }}</td>
         <td>{{ place }}</td>
         <td>{{ cause.replace('_', ' ').title() }}</td>

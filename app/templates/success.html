@@ -15,5 +15,5 @@
   {% endif %}
 </section>
 
-<p><a href="{{ url_for('report_form') }}">Make another report</a> · <a href="{{ url_for('latest_reports') }}">See latest reports</a></p>
+<p><a href="{{ url_for('report_form') }}">Make another report</a> · <a href="{{ url_for('latest_reports') }}">See reports</a> · <a href="{{ url_for('accident_detail', accident_id=accident_id) }}">Open this report</a></p>
 {% endblock %}

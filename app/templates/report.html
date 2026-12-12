@@ -2,29 +2,16 @@
 {% block title %}New accident report{% endblock %}
 {% block content %}
 <h1>New accident report</h1>
-<p class="hint">Report what you saw. Injured people sent to a hospital trigger an alert to that hospital.</p>
+<p class="hint">Reporting as {{ user.full_name }} ({{ user.role.title() }}). Report what you saw. Injured people sent to a hospital trigger an alert to that hospital.</p>
 
 {% if errors %}
 <div class="errors"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
 {% endif %}
 
 <form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
   <section>
-    <h2>1. About you</h2>
-    <div class="grid">
-      <label>Your name<input name="reporter_name" value="{{ form.get('reporter_name', '') }}" required></label>
-      <label>Phone<input name="reporter_phone" value="{{ form.get('reporter_phone', '') }}" inputmode="numeric" required></label>
-      <label>You are
-        <select name="reporter_type" required>
-          <option value="">Choose</option>
-          {% for t in reporter_types %}<option value="{{ t }}" {% if form.get('reporter_type') == t %}selected{% endif %}>{{ t.title() }}</option>{% endfor %}
-        </select>
-      </label>
-    </div>
-  </section>
-
-  <section>
-    <h2>2. The accident</h2>
+    <h2>1. The accident</h2>
     <div class="grid">
       <label>When<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}" required></label>
       <label>District
@@ -56,7 +43,7 @@
   </section>
 
   <section>
-    <h2>3. Vehicles</h2>
+    <h2>2. Vehicles</h2>
     <p class="hint">Fill in one row per vehicle. Leave the type empty for rows you do not need.</p>
     {% for i in range(max_vehicles) %}
     <div class="row grid">
@@ -72,7 +59,7 @@
   </section>
 
   <section>
-    <h2>4. Victims</h2>
+    <h2>3. Victims</h2>
     <p class="hint">Fill in one row per injured or killed person. Leave the severity empty for rows you do not need.</p>
     {% for i in range(max_victims) %}
     <div class="row grid">

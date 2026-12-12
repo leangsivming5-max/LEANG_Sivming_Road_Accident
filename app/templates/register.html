@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<section style="max-width: 560px; margin: 0 auto;">
+  <h1>Register</h1>
+  <p class="hint">Choose your own password. An admin checks your request before you can sign in.</p>
+  {% if errors %}<div class="errors"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="grid">
+      <label>Username<input name="username" value="{{ form.get('username', '') }}" autocomplete="username" required></label>
+      <label>Full name<input name="full_name" value="{{ form.get('full_name', '') }}" required></label>
+      <label>Phone<input name="phone" value="{{ form.get('phone', '') }}" inputmode="numeric" required></label>
+      <label>I need access as
+        <select name="requested_role" required>
+          <option value="">Choose</option>
+          {% for key, (role, rtype, label) in roles.items() %}<option value="{{ key }}" {% if form.get('requested_role') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Hospital (hospital staff only)
+        <select name="hospital_id">
+          <option value="">-</option>
+          {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="grid" style="margin-top: 12px;">
+      <label>Password<input type="password" name="password" autocomplete="new-password" required></label>
+      <label>Password again<input type="password" name="password_again" autocomplete="new-password" required></label>
+    </div>
+    <p class="hint">At least 8 characters with a number. Common passwords and your username are not allowed.</p>
+    <button type="submit">Request account</button>
+  </form>
+</section>
+{% endblock %}

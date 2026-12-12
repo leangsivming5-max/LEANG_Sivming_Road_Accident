@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<p class="hint">Approve a request only after checking the person really works in that role (for example, call the hospital or police station).</p>
+<section>
+  <table>
+    <thead><tr><th>User</th><th>Asked for</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><strong>{{ u.username }}</strong><br>{{ u.full_name }}<br><span class="hint">{{ u.phone }}</span></td>
+        <td>{{ u.requested_role.title() }}{% if u.reporter_type and u.requested_role == 'REPORTER' %} ({{ u.reporter_type.title() }}){% endif %}{% if u.hospital_name %}<br><span class="hint">{{ u.hospital_name }}</span>{% endif %}</td>
+        <td><span class="tag {{ u.status }}">{{ u.status.title() }}</span>{% if u.locked_until %}<br><span class="hint">locked</span>{% endif %}</td>
+        <td class="hint">{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else '-' }}</td>
+        <td>
+          {% if u.user_id != user.user_id %}
+            {% for action in (['approve', 'reject'] if u.status == 'PENDING' else (['disable'] if u.status == 'ACTIVE' else ['approve'])) + (['unlock'] if u.locked_until else []) %}
+            <form method="post" action="{{ url_for('admin_user_action', user_id=u.user_id, action=action) }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="small {% if action != 'approve' %}secondary{% endif %}">{{ action.title() }}</button>
+            </form>
+            {% endfor %}
+          {% else %}<span class="hint">you</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

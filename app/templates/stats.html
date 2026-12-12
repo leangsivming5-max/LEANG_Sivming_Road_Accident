@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Statistics{% endblock %}
+{% block content %}
+<h1>Road accident statistics</h1>
+<p class="hint">Counts only. No names, phones or plates exist in the warehouse.
+  {% if last_run %}Data as of {{ last_run.strftime('%Y-%m-%d %H:%M') }}.{% endif %}</p>
+
+<section>
+  <h2>By province</h2>
+  <table>
+    <thead><tr><th>Province</th><th>Accidents</th><th>Deaths</th><th>Serious injuries</th></tr></thead>
+    <tbody>{% for p, n, d, s in by_province %}<tr><td>{{ p }}</td><td>{{ n }}</td><td>{{ d }}</td><td>{{ s }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section>
+  <h2>By main cause</h2>
+  <table>
+    <thead><tr><th>Cause</th><th>Accidents</th><th>Deaths</th></tr></thead>
+    <tbody>{% for c, n, d in by_cause %}<tr><td>{{ c.replace('_', ' ').title() }}</td><td>{{ n }}</td><td>{{ d }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section>
+  <h2>By time of day</h2>
+  <table>
+    <thead><tr><th>Period</th><th>Accidents</th><th>Deaths</th></tr></thead>
+    <tbody>{% for p, n, d in by_period %}<tr><td>{{ p.title() }}</td><td>{{ n }}</td><td>{{ d }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Motorbike victims and helmets</h2>
+  <table>
+    <thead><tr><th>Helmet</th><th>Victims</th><th>Deaths</th><th>Share who died</th></tr></thead>
+    <tbody>{% for h, n, d in helmets %}<tr><td>{{ h.replace('_', ' ').title() }}</td><td>{{ n }}</td><td>{{ d }}</td><td>{{ '%.1f' % (100 * d / n) }}%</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endblock %}

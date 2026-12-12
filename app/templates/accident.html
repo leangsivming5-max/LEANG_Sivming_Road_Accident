@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Accident #{{ a.accident_id }}{% endblock %}
+{% block content %}
+<h1>Accident #{{ a.accident_id }}</h1>
+<p class="hint">{% if full_view %}Full view: personal details are visible to your role.{% else %}Protected view: names are masked and plates are hidden for your role.{% endif %}</p>
+
+<section>
+  <div class="grid">
+    <div><span class="hint">When</span><br>{{ a.occurred_at.strftime('%Y-%m-%d %H:%M') }}</div>
+    <div><span class="hint">Where</span><br>{{ a.place }}{% if a.road_code %} · {{ a.road_code }}{% endif %}</div>
+    <div><span class="hint">Cause</span><br>{{ a.main_cause.replace('_', ' ').title() }}</div>
+    <div><span class="hint">Conditions</span><br>{{ a.weather.title() }}, {{ a.light_condition.title() }}</div>
+    <div><span class="hint">Status</span><br>{{ a.status.title() }}</div>
+    <div><span class="hint">Reported by</span><br>{{ a.reporter_type.title() }} · {{ a.reporter_phone }}</div>
+    {% if full_view and a.latitude %}<div><span class="hint">GPS</span><br>{{ a.latitude }}, {{ a.longitude }}</div>{% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Vehicles</h2>
+  <table>
+    <thead><tr><th>Type</th><th>Plate</th></tr></thead>
+    <tbody>{% for v in vehicles %}<tr><td>{{ v.vehicle_type.replace('_', ' ').title() }}</td><td>{{ v.plate_number or '-' }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Victims</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Age</th><th>Sex</th><th>Role</th><th>Helmet</th><th>Severity</th><th>Hospital</th></tr></thead>
+    <tbody>
+    {% for v in victims %}
+      <tr>
+        <td>{{ v.full_name or 'Unknown' }}</td>
+        <td>{{ v.age if v.age is not none else '-' }}</td>
+        <td>{{ v.sex or '-' }}</td>
+        <td>{{ v.road_user_role.title() }}</td>
+        <td>{{ 'Yes' if v.helmet_worn else ('No' if v.helmet_worn == false else '-') }}</td>
+        <td>{{ v.severity.title() }}</td>
+        <td>{{ v.hospital or '-' }}</td>
+      </tr>
+    {% else %}<tr><td colspan="7" class="hint">No victims you can see.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

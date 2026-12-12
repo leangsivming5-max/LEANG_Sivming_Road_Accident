@@ -1,27 +1,59 @@
-"""Road Accident Reporting: web form for reporters (police, ambulance crews, citizens).
+"""Road Accident Reporting: web app with accounts, roles and masking.
+
+Roles and what they can do:
+    REPORTER    submit reports, see their own reports
+    POLICE      submit reports, see every report with full details
+    HOSPITAL    see alerts for their own hospital, victims without names
+    JOURNALIST  see statistics only (counts, no individuals)
+    ANALYST     see statistics only
+    ADMIN       approve accounts, plus everything above
 
 Run from the project folder, with the .venv active:
     python app\\app.py
 Then open http://localhost:5000
 """
 
+import secrets
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
 
 import pg8000.native
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+
+from security import (
+    LOCK_MINUTES,
+    MAX_FAILED_ATTEMPTS,
+    hash_password,
+    mask_name,
+    mask_phone,
+    password_problems,
+    verify_password,
+)
 
 ICT = timezone(timedelta(hours=7))  # Cambodia time
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 CAUSES = ["SPEEDING", "DRUNK_DRIVING", "OVERTAKING", "NO_RIGHT_OF_WAY", "ROAD_CONDITION", "OTHER"]
 WEATHER = ["CLEAR", "RAIN", "FOG"]
-REPORTER_TYPES = ["POLICE", "AMBULANCE", "CITIZEN"]
 VEHICLE_TYPES = ["MOTORBIKE", "CAR", "TRUCK", "TUK_TUK", "BICYCLE", "BUS"]
 ROLES = ["DRIVER", "PASSENGER", "PEDESTRIAN"]
 SEVERITIES = ["MINOR", "SERIOUS", "FATAL"]
 MAX_VEHICLES = 5
 MAX_VICTIMS = 8
+
+# Roles a person may ask for when registering (ADMIN is created with create_admin.py)
+REQUESTABLE_ROLES = {
+    "REPORTER_CITIZEN": ("REPORTER", "CITIZEN", "Reporter - citizen"),
+    "REPORTER_AMBULANCE": ("REPORTER", "AMBULANCE", "Reporter - ambulance crew"),
+    "POLICE": ("POLICE", "POLICE", "Police officer"),
+    "HOSPITAL": ("HOSPITAL", None, "Hospital staff"),
+    "JOURNALIST": ("JOURNALIST", None, "Journalist"),
+    "ANALYST": ("ANALYST", None, "Analyst"),
+}
+CAN_REPORT = {"REPORTER", "POLICE", "ADMIN"}
+CAN_SEE_ALL_REPORTS = {"POLICE", "ADMIN"}
+CAN_SEE_STATS = {"JOURNALIST", "ANALYST", "POLICE", "ADMIN"}
 
 
 def read_env():
@@ -40,32 +72,317 @@ def read_env():
 ENV = read_env()
 
 
-def connect():
+def connect(database="road_oltp"):
     return pg8000.native.Connection(
         user="road_app",
         password=ENV.get("ROAD_APP_PASSWORD", ""),
         host="localhost",
         port=5440,
-        database="road_oltp",
+        database=database,
     )
 
 
-def lookups(con):
-    districts = con.run(
-        "SELECT d.district_id, p.name || ' - ' || d.name FROM districts d "
-        "JOIN provinces p USING (province_id) ORDER BY p.name, d.name"
+def db():
+    """One OLTP connection per request."""
+    if "db" not in g:
+        g.db = connect()
+    return g.db
+
+
+def rows_as_dicts(con, sql, **params):
+    rows = con.run(sql, **params)
+    names = [c["name"] for c in con.columns]
+    return [dict(zip(names, row)) for row in rows]
+
+
+def audit(username, event_type, detail=None):
+    db().run(
+        "INSERT INTO auth_audit(username, event_type, detail, ip_address) VALUES (:u, :e, :d, :ip)",
+        u=username,
+        e=event_type,
+        d=detail,
+        ip=request.remote_addr,
     )
-    roads = con.run("SELECT road_id, road_code FROM roads ORDER BY road_code")
-    hospitals = con.run("SELECT hospital_id, name FROM hospitals ORDER BY name")
-    return {"districts": districts, "roads": roads, "hospitals": hospitals}
 
 
-def form_options(con):
+app = Flask(__name__)
+app.secret_key = ENV.get("FLASK_SECRET_KEY", "")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
+
+
+@app.teardown_appcontext
+def close_db(_error):
+    con = g.pop("db", None)
+    if con is not None:
+        con.close()
+
+
+# ---------- Sessions, roles and CSRF ----------
+@app.before_request
+def load_user_and_check_csrf():
+    g.user = None
+    user_id = session.get("user_id")
+    if user_id:
+        found = rows_as_dicts(
+            db(),
+            "SELECT u.user_id, u.username, u.full_name, u.phone, u.role, u.reporter_type, u.hospital_id, "
+            "h.name AS hospital_name FROM app_users u LEFT JOIN hospitals h USING (hospital_id) "
+            "WHERE u.user_id = :id AND u.status = 'ACTIVE'",
+            id=user_id,
+        )
+        if found:
+            g.user = found[0]
+        else:
+            session.clear()  # account disabled or removed
+    if request.method == "POST":
+        if not session.get("csrf") or request.form.get("csrf") != session["csrf"]:
+            abort(400, "Form expired. Go back, reload the page and try again.")
+
+
+@app.context_processor
+def template_helpers():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return {
+        "user": g.get("user"),
+        "csrf": session["csrf"],
+        "CAN_REPORT": CAN_REPORT,
+        "CAN_SEE_ALL_REPORTS": CAN_SEE_ALL_REPORTS,
+        "CAN_SEE_STATS": CAN_SEE_STATS,
+    }
+
+
+def login_required(*roles):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            if g.user is None:
+                return redirect(url_for("login", next=request.path))
+            if roles and g.user["role"] not in roles:
+                abort(403)
+            return view(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+@app.errorhandler(403)
+def forbidden(_error):
+    return render_template("message.html", title="Not allowed", text="Your role cannot open this page."), 403
+
+
+# ---------- Accounts ----------
+@app.get("/")
+def home():
+    if g.user is None:
+        return redirect(url_for("login"))
+    role = g.user["role"]
+    if role == "HOSPITAL":
+        return redirect(url_for("hospital_alerts"))
+    if role in ("JOURNALIST", "ANALYST"):
+        return redirect(url_for("statistics"))
+    if role == "ADMIN":
+        return redirect(url_for("admin_users"))
+    return redirect(url_for("report_form"))
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    hospitals = db().run("SELECT hospital_id, name FROM hospitals ORDER BY name")
+    form = request.form if request.method == "POST" else {}
+    errors = []
+    if request.method == "POST":
+        username = form.get("username", "").strip().lower()
+        full_name = form.get("full_name", "").strip()
+        phone = form.get("phone", "").replace(" ", "")
+        password = form.get("password", "")
+        choice = form.get("requested_role", "")
+        hospital_id = int(form["hospital_id"]) if form.get("hospital_id", "").isdigit() else None
+
+        if not (3 <= len(username) <= 40 and all(c.isalnum() or c in "_." for c in username) and username.isascii()):
+            errors.append("Username: 3 to 40 letters, digits, _ or . (no spaces).")
+        if not full_name:
+            errors.append("Enter your full name.")
+        if not (phone.isdigit() and 8 <= len(phone) <= 12):
+            errors.append("Phone: 8 to 12 digits.")
+        errors += password_problems(password, username)
+        if password != form.get("password_again", ""):
+            errors.append("The two passwords are different.")
+        if choice not in REQUESTABLE_ROLES:
+            errors.append("Choose the role you need.")
+        elif choice == "HOSPITAL" and hospital_id not in {h[0] for h in hospitals}:
+            errors.append("Choose your hospital.")
+        if not errors and db().run("SELECT 1 FROM app_users WHERE username = :u", u=username):
+            errors.append("That username is taken. Choose another one.")
+
+        if not errors:
+            role, reporter_type, _label = REQUESTABLE_ROLES[choice]
+            db().run(
+                "INSERT INTO app_users(username, full_name, phone, password_hash, requested_role, reporter_type, "
+                "hospital_id) VALUES (:u, :n, :p, :h, :r, :t, :hid)",
+                u=username,
+                n=full_name,
+                p=phone,
+                h=hash_password(password),
+                r=role,
+                t=reporter_type,
+                hid=hospital_id if role == "HOSPITAL" else None,
+            )
+            audit(username, "REGISTERED", f"requested {role}")
+            return render_template(
+                "message.html",
+                title="Account requested",
+                text="Your account was created. An admin must approve it before you can sign in.",
+            )
+    return render_template(
+        "register.html", form=form, errors=errors, hospitals=hospitals, roles=REQUESTABLE_ROLES
+    ), (400 if errors else 200)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip().lower()
+        password = request.form.get("password", "")
+        found = rows_as_dicts(
+            db(),
+            "SELECT user_id, password_hash, status, failed_attempts, locked_until FROM app_users WHERE username = :u",
+            u=username,
+        )
+        now = datetime.now(ICT)
+        account = found[0] if found else None
+        if account and account["locked_until"] and account["locked_until"] > now:
+            error = f"Too many wrong passwords. Try again after {account['locked_until'].astimezone(ICT):%H:%M}."
+            audit(username, "LOGIN_BLOCKED", "account locked")
+        elif account and verify_password(account["password_hash"], password):
+            if account["status"] == "PENDING":
+                error = "Your account is waiting for admin approval."
+            elif account["status"] != "ACTIVE":
+                error = "This account cannot sign in. Contact the admin."
+            else:
+                db().run(
+                    "UPDATE app_users SET failed_attempts = 0, locked_until = NULL, last_login_at = NOW() "
+                    "WHERE user_id = :id",
+                    id=account["user_id"],
+                )
+                audit(username, "LOGIN_OK")
+                session.clear()  # new session on sign-in
+                session["user_id"] = account["user_id"]
+                session.permanent = True
+                target = request.args.get("next", "")
+                return redirect(target if target.startswith("/") and not target.startswith("//") else url_for("home"))
+        else:
+            # Same message whether the username exists or not, so accounts cannot be guessed.
+            error = "Wrong username or password."
+            if account:
+                attempts = account["failed_attempts"] + 1
+                locked = now + timedelta(minutes=LOCK_MINUTES) if attempts >= MAX_FAILED_ATTEMPTS else None
+                db().run(
+                    "UPDATE app_users SET failed_attempts = :a, locked_until = :l WHERE user_id = :id",
+                    a=0 if locked else attempts,
+                    l=locked,
+                    id=account["user_id"],
+                )
+                audit(username, "LOCKED" if locked else "LOGIN_FAILED", f"attempt {attempts}")
+                if locked:
+                    error = f"Too many wrong passwords. The account is locked for {LOCK_MINUTES} minutes."
+            else:
+                audit(username or "(empty)", "LOGIN_FAILED", "unknown username")
+    return render_template("login.html", error=error), (401 if error else 200)
+
+
+@app.post("/logout")
+def logout():
+    if g.user:
+        audit(g.user["username"], "LOGOUT")
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+@login_required()
+def change_password():
+    errors = []
+    if request.method == "POST":
+        current = db().run("SELECT password_hash FROM app_users WHERE user_id = :id", id=g.user["user_id"])[0][0]
+        new = request.form.get("new_password", "")
+        if not verify_password(current, request.form.get("current_password", "")):
+            errors.append("Your current password is wrong.")
+        errors += password_problems(new, g.user["username"])
+        if new != request.form.get("new_password_again", ""):
+            errors.append("The two new passwords are different.")
+        if not errors and verify_password(current, new):
+            errors.append("Choose a password different from the current one.")
+        if not errors:
+            db().run(
+                "UPDATE app_users SET password_hash = :h WHERE user_id = :id",
+                h=hash_password(new),
+                id=g.user["user_id"],
+            )
+            audit(g.user["username"], "PASSWORD_CHANGED")
+            flash("Your password was changed.")
+            return redirect(url_for("home"))
+    return render_template("password.html", errors=errors), (400 if errors else 200)
+
+
+# ---------- Admin ----------
+@app.get("/admin/users")
+@login_required("ADMIN")
+def admin_users():
+    users = rows_as_dicts(
+        db(),
+        "SELECT u.user_id, u.username, u.full_name, u.phone, u.requested_role, u.role, u.reporter_type, u.status, "
+        "u.created_at, u.last_login_at, u.locked_until, h.name AS hospital_name "
+        "FROM app_users u LEFT JOIN hospitals h USING (hospital_id) "
+        "ORDER BY (u.status = 'PENDING') DESC, u.created_at DESC",
+    )
+    for u in users:
+        u["phone"] = mask_phone(u["phone"])
+    return render_template("admin_users.html", users=users)
+
+
+@app.post("/admin/users/<int:user_id>/<action>")
+@login_required("ADMIN")
+def admin_user_action(user_id, action):
+    if user_id == g.user["user_id"]:
+        abort(400, "You cannot change your own account here.")
+    target = rows_as_dicts(db(), "SELECT username, requested_role FROM app_users WHERE user_id = :id", id=user_id)
+    if not target:
+        abort(404)
+    if action == "approve":
+        db().run(
+            "UPDATE app_users SET status = 'ACTIVE', role = requested_role, approved_by = :me, approved_at = NOW() "
+            "WHERE user_id = :id",
+            me=g.user["user_id"],
+            id=user_id,
+        )
+    elif action == "reject":
+        db().run("UPDATE app_users SET status = 'REJECTED' WHERE user_id = :id AND status = 'PENDING'", id=user_id)
+    elif action == "disable":
+        db().run("UPDATE app_users SET status = 'DISABLED' WHERE user_id = :id", id=user_id)
+    elif action == "unlock":
+        db().run("UPDATE app_users SET failed_attempts = 0, locked_until = NULL WHERE user_id = :id", id=user_id)
+    else:
+        abort(404)
+    audit(target[0]["username"], action.upper(), f"by {g.user['username']}")
+    flash(f"{target[0]['username']}: {action} done.")
+    return redirect(url_for("admin_users"))
+
+
+# ---------- Reports ----------
+def form_options():
+    con = db()
     return dict(
-        lookups(con),
+        districts=con.run(
+            "SELECT d.district_id, p.name || ' - ' || d.name FROM districts d "
+            "JOIN provinces p USING (province_id) ORDER BY p.name, d.name"
+        ),
+        roads=con.run("SELECT road_id, road_code FROM roads ORDER BY road_code"),
+        hospitals=con.run("SELECT hospital_id, name FROM hospitals ORDER BY name"),
         causes=CAUSES,
         weather=WEATHER,
-        reporter_types=REPORTER_TYPES,
         vehicle_types=VEHICLE_TYPES,
         roles=ROLES,
         severities=SEVERITIES,
@@ -92,17 +409,6 @@ def parse_report(form, valid):
     """Check the form. Returns (report, errors)."""
     errors = []
     report = {}
-
-    report["reporter_name"] = form.get("reporter_name", "").strip()
-    report["reporter_phone"] = form.get("reporter_phone", "").strip()
-    report["reporter_type"] = form.get("reporter_type", "")
-    if not report["reporter_name"]:
-        errors.append("Enter your name.")
-    if not report["reporter_phone"].replace(" ", "").isdigit() or not 8 <= len(report["reporter_phone"].replace(" ", "")) <= 12:
-        errors.append("Enter a phone number of 8 to 12 digits.")
-    if report["reporter_type"] not in REPORTER_TYPES:
-        errors.append("Choose who you are: police, ambulance or citizen.")
-
     try:
         occurred = datetime.strptime(form.get("occurred_at", ""), "%Y-%m-%dT%H:%M").replace(tzinfo=ICT)
         if occurred > datetime.now(ICT) + timedelta(minutes=5):
@@ -181,14 +487,15 @@ def parse_report(form, valid):
     return report, errors
 
 
-def save_report(con, report):
+def save_report(con, report, user):
     """Insert the report in one transaction. Returns (accident_id, alerts)."""
     con.run("START TRANSACTION")
     try:
+        reporter_type = user["reporter_type"] or ("POLICE" if user["role"] in ("POLICE", "ADMIN") else "CITIZEN")
         found = con.run(
             "SELECT reporter_id FROM reporters WHERE phone = :phone AND reporter_type = :type LIMIT 1",
-            phone=report["reporter_phone"],
-            type=report["reporter_type"],
+            phone=user["phone"],
+            type=reporter_type,
         )
         if found:
             reporter_id = found[0][0]
@@ -196,16 +503,16 @@ def save_report(con, report):
             reporter_id = con.run(
                 "INSERT INTO reporters(full_name, phone, reporter_type) VALUES (:name, :phone, :type) "
                 "RETURNING reporter_id",
-                name=report["reporter_name"],
-                phone=report["reporter_phone"],
-                type=report["reporter_type"],
+                name=user["full_name"],
+                phone=user["phone"],
+                type=reporter_type,
             )[0][0]
 
         hour = report["occurred_at"].hour
         accident_id = con.run(
-            "INSERT INTO accidents(occurred_at, district_id, road_id, latitude, longitude, main_cause, "
-            "weather, light_condition, status, reporter_id) VALUES (:occurred, :district, :road, :lat, :lon, "
-            ":cause, :weather, :light, 'REPORTED', :reporter) RETURNING accident_id",
+            "INSERT INTO accidents(occurred_at, district_id, road_id, latitude, longitude, main_cause, weather, "
+            "light_condition, status, reporter_id, reported_by_user_id) VALUES (:occurred, :district, :road, :lat, "
+            ":lon, :cause, :weather, :light, 'REPORTED', :reporter, :uid) RETURNING accident_id",
             occurred=report["occurred_at"],
             district=report["district_id"],
             road=report["road_id"],
@@ -215,6 +522,7 @@ def save_report(con, report):
             weather=report["weather"],
             light="DAY" if 6 <= hour < 18 else "NIGHT",
             reporter=reporter_id,
+            uid=user["user_id"],
         )[0][0]
 
         vehicle_ids = {}
@@ -245,7 +553,6 @@ def save_report(con, report):
             if victim["hospital_id"] and victim["severity"] != "FATAL":
                 injured_per_hospital[victim["hospital_id"]] = injured_per_hospital.get(victim["hospital_id"], 0) + 1
 
-        # One real-time alert per hospital that will receive injured people
         alerts = []
         for hospital_id, count in injured_per_hospital.items():
             con.run(
@@ -263,60 +570,164 @@ def save_report(con, report):
         raise
 
 
-app = Flask(__name__)
-
-
-@app.get("/")
-def home():
-    return redirect(url_for("report_form"))
-
-
 @app.get("/report")
+@login_required(*CAN_REPORT)
 def report_form():
-    con = connect()
-    try:
-        return render_template("report.html", form={}, errors=[], **form_options(con))
-    finally:
-        con.close()
+    return render_template("report.html", form={}, errors=[], **form_options())
 
 
 @app.post("/report")
+@login_required(*CAN_REPORT)
 def submit_report():
-    con = connect()
-    try:
-        options = form_options(con)
-        valid = {
-            "districts": {row[0] for row in options["districts"]},
-            "roads": {row[0] for row in options["roads"]},
-            "hospitals": {row[0] for row in options["hospitals"]},
-        }
-        report, errors = parse_report(request.form, valid)
-        if errors:
-            return render_template("report.html", form=request.form, errors=errors, **options), 400
-        accident_id, alerts = save_report(con, report)
-        return render_template("success.html", accident_id=accident_id, alerts=alerts, report=report)
-    finally:
-        con.close()
+    options = form_options()
+    valid = {
+        "districts": {row[0] for row in options["districts"]},
+        "roads": {row[0] for row in options["roads"]},
+        "hospitals": {row[0] for row in options["hospitals"]},
+    }
+    report, errors = parse_report(request.form, valid)
+    if errors:
+        return render_template("report.html", form=request.form, errors=errors, **options), 400
+    accident_id, alerts = save_report(db(), report, g.user)
+    return render_template("success.html", accident_id=accident_id, alerts=alerts, report=report)
 
 
 @app.get("/reports")
+@login_required(*CAN_REPORT)
 def latest_reports():
-    con = connect()
+    only_mine = g.user["role"] not in CAN_SEE_ALL_REPORTS
+    rows = db().run(
+        "SELECT a.accident_id, a.occurred_at, p.name || ' - ' || d.name, a.main_cause, a.status, "
+        "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id), "
+        "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id AND v.severity = 'FATAL') "
+        "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
+        "WHERE (NOT CAST(:mine AS BOOLEAN) OR a.reported_by_user_id = :uid) "
+        "ORDER BY a.accident_id DESC LIMIT 20",
+        mine=only_mine,
+        uid=g.user["user_id"],
+    )
+    rows = [[r[0], r[1].astimezone(ICT), *r[2:]] for r in rows]
+    return render_template("reports.html", rows=rows, only_mine=only_mine)
+
+
+@app.get("/accident/<int:accident_id>")
+@login_required("POLICE", "ADMIN", "HOSPITAL", "REPORTER")
+def accident_detail(accident_id):
+    """Same accident, different view per role: masking in action."""
+    con = db()
+    role = g.user["role"]
+    found = rows_as_dicts(
+        con,
+        "SELECT a.accident_id, a.occurred_at, a.main_cause, a.weather, a.light_condition, a.status, "
+        "a.latitude, a.longitude, a.reported_by_user_id, p.name || ' - ' || d.name AS place, r.road_code, "
+        "rep.full_name AS reporter_name, rep.phone AS reporter_phone, rep.reporter_type "
+        "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
+        "LEFT JOIN roads r USING (road_id) JOIN reporters rep USING (reporter_id) WHERE a.accident_id = :id",
+        id=accident_id,
+    )
+    if not found:
+        abort(404)
+    accident = found[0]
+    if role == "REPORTER" and accident["reported_by_user_id"] != g.user["user_id"]:
+        abort(403)
+    if role == "HOSPITAL" and not con.run(
+        "SELECT 1 FROM hospital_alerts WHERE accident_id = :a AND hospital_id = :h",
+        a=accident_id,
+        h=g.user["hospital_id"],
+    ):
+        abort(403)
+
+    vehicles = rows_as_dicts(
+        con, "SELECT vehicle_type, plate_number FROM vehicles WHERE accident_id = :id ORDER BY vehicle_id", id=accident_id
+    )
+    victims = rows_as_dicts(
+        con,
+        "SELECT v.full_name, v.age, v.sex, v.road_user_role, v.helmet_worn, v.severity, h.name AS hospital, "
+        "v.hospital_id FROM victims v LEFT JOIN hospitals h USING (hospital_id) WHERE v.accident_id = :id "
+        "ORDER BY v.victim_id",
+        id=accident_id,
+    )
+    full_view = role in ("POLICE", "ADMIN")
+    if not full_view:
+        # Hospitals and reporters never see plates or the reporter's phone; names are masked.
+        accident["reporter_phone"] = mask_phone(accident["reporter_phone"])
+        accident["latitude"] = accident["longitude"] = None
+        for v in vehicles:
+            v["plate_number"] = "hidden" if v["plate_number"] else None
+        for v in victims:
+            v["full_name"] = mask_name(v["full_name"])
+        if role == "HOSPITAL":
+            victims = [v for v in victims if v["hospital_id"] == g.user["hospital_id"]]
+    accident["occurred_at"] = accident["occurred_at"].astimezone(ICT)
+    return render_template("accident.html", a=accident, vehicles=vehicles, victims=victims, full_view=full_view)
+
+
+# ---------- Hospital ----------
+@app.get("/hospital")
+@login_required("HOSPITAL")
+def hospital_alerts():
+    alerts = rows_as_dicts(
+        db(),
+        "SELECT ha.alert_id, ha.accident_id, ha.injured_count, ha.sent_at, ha.acknowledged_at, "
+        "p.name || ' - ' || d.name AS place, a.main_cause "
+        "FROM hospital_alerts ha JOIN accidents a USING (accident_id) JOIN districts d USING (district_id) "
+        "JOIN provinces p USING (province_id) WHERE ha.hospital_id = :h ORDER BY ha.sent_at DESC LIMIT 30",
+        h=g.user["hospital_id"],
+    )
+    for alert in alerts:
+        alert["sent_at"] = alert["sent_at"].astimezone(ICT)
+    return render_template("hospital.html", alerts=alerts)
+
+
+@app.post("/hospital/alerts/<int:alert_id>/ack")
+@login_required("HOSPITAL")
+def acknowledge_alert(alert_id):
+    db().run(
+        "UPDATE hospital_alerts SET acknowledged_at = NOW() "
+        "WHERE alert_id = :id AND hospital_id = :h AND acknowledged_at IS NULL",
+        id=alert_id,
+        h=g.user["hospital_id"],
+    )
+    return redirect(url_for("hospital_alerts"))
+
+
+# ---------- Statistics (from the warehouse; no personal data exists there) ----------
+@app.get("/stats")
+@login_required(*CAN_SEE_STATS)
+def statistics():
+    dw = connect("road_dw")
     try:
-        rows = con.run(
-            "SELECT a.accident_id, a.occurred_at, p.name || ' - ' || d.name, a.main_cause, a.status, "
-            "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id), "
-            "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id AND v.severity = 'FATAL') "
-            "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
-            "ORDER BY a.accident_id DESC LIMIT 20"
+        by_province = dw.run(
+            "SELECT province_name, count(*), sum(death_count), sum(serious_count) FROM v_accidents "
+            "GROUP BY 1 ORDER BY 3 DESC"
         )
-        rows = [[r[0], r[1].astimezone(ICT), *r[2:]] for r in rows]  # show Cambodia time
-        return render_template("reports.html", rows=rows)
+        by_cause = dw.run(
+            "SELECT main_cause, count(*), sum(death_count) FROM v_accidents GROUP BY 1 ORDER BY 2 DESC"
+        )
+        helmets = dw.run(
+            "SELECT helmet_status, count(*), sum(is_fatal) FROM v_victims WHERE vehicle_type = 'MOTORBIKE' "
+            "AND helmet_status IN ('WORN', 'NOT_WORN') GROUP BY 1 ORDER BY 1"
+        )
+        by_period = dw.run(
+            "SELECT period, count(*), sum(death_count) FROM v_accidents GROUP BY 1 "
+            "ORDER BY array_position(ARRAY['MORNING','AFTERNOON','EVENING','NIGHT']::varchar[], period)"
+        )
+        last_run = dw.run("SELECT max(finished_at) FROM etl_audit WHERE status = 'SUCCESS'")[0][0]
     finally:
-        con.close()
+        dw.close()
+    return render_template(
+        "stats.html",
+        by_province=by_province,
+        by_cause=by_cause,
+        helmets=helmets,
+        by_period=by_period,
+        last_run=last_run.astimezone(ICT) if last_run else None,
+    )
 
 
 if __name__ == "__main__":
     if not ENV.get("ROAD_APP_PASSWORD"):
         raise SystemExit("ROAD_APP_PASSWORD is missing in .env")
+    if len(ENV.get("FLASK_SECRET_KEY", "")) < 32:
+        raise SystemExit("FLASK_SECRET_KEY is missing in .env (see the setup steps).")
     app.run(host="127.0.0.1", port=5000, debug=False)
