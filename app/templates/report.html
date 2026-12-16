@@ -1,112 +1,196 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, page_head %}
 {% block title %}New accident report{% endblock %}
 {% block content %}
-<h1>New accident report</h1>
-<p class="hint">Reporting as {{ user.full_name }} ({{ user.role.title() }}). Report what you saw. Injured people sent to a hospital trigger an alert to that hospital.</p>
+{{ page_head("New accident report", "Report what you saw. Injured people sent to a hospital trigger an instant alert to that hospital.", "Reporting as " ~ user.full_name ~ " · " ~ user.role.title(), "file-plus") }}
+
+<nav class="steps" aria-label="Form sections">
+  <a class="step" href="#s-accident"><span class="n">1</span>The accident</a>
+  <a class="step" href="#s-vehicles"><span class="n">2</span>Vehicles <span class="meta">(<span data-count-vehicles>0</span>)</span></a>
+  <a class="step" href="#s-victims"><span class="n">3</span>Victims <span class="meta">(<span data-count-victims>0</span>)</span></a>
+</nav>
 
 {% if errors %}
-<div class="errors"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+<div class="alert alert-error" role="alert">{{ icon("alert") }}
+  <div><strong>Please fix the following before sending:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+</div>
 {% endif %}
 
-<form method="post">
+<form method="post" data-report-form>
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <section>
-    <h2>1. The accident</h2>
-    <div class="grid">
-      <label>When<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}" required></label>
-      <label>District
-        <select name="district_id" required>
-          <option value="">Choose</option>
-          {% for id, name in districts %}<option value="{{ id }}" {% if form.get('district_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Road (optional)
-        <select name="road_id">
-          <option value="">Not sure</option>
-          {% for id, code in roads %}<option value="{{ id }}" {% if form.get('road_id') == id|string %}selected{% endif %}>{{ code }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Main cause
-        <select name="main_cause" required>
-          <option value="">Choose</option>
-          {% for c in causes %}<option value="{{ c }}" {% if form.get('main_cause') == c %}selected{% endif %}>{{ c.replace('_', ' ').title() }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Weather
-        <select name="weather" required>
-          {% for w in weather %}<option value="{{ w }}" {% if form.get('weather') == w %}selected{% endif %}>{{ w.title() }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Latitude (optional)<input name="latitude" value="{{ form.get('latitude', '') }}" placeholder="11.5564"></label>
-      <label>Longitude (optional)<input name="longitude" value="{{ form.get('longitude', '') }}" placeholder="104.9282"></label>
+
+  <section class="card reveal" id="s-accident">
+    <div class="card-head">
+      <span class="icon-bubble">{{ icon("pin") }}</span>
+      <div><h2>1. The accident</h2><div class="sub">When, where and why it happened</div></div>
+    </div>
+    <div class="card-body">
+      <div class="form-grid">
+        <label class="field">
+          <span>When</span>
+          <span class="control">{{ icon("calendar") }}<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}" required></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-now style="align-self:flex-start">{{ icon("clock") }} Use current time</button>
+        </label>
+        <label class="field">
+          <span>District</span>
+          <span class="control">{{ icon("pin") }}
+            <select name="district_id" required>
+              <option value="">Choose the district</option>
+              {% for id, name in districts %}<option value="{{ id }}" {% if form.get('district_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </span>
+        </label>
+        <label class="field">
+          <span>Road <span class="opt">(optional)</span></span>
+          <span class="control">{{ icon("route") }}
+            <select name="road_id">
+              <option value="">Not sure</option>
+              {% for id, code in roads %}<option value="{{ id }}" {% if form.get('road_id') == id|string %}selected{% endif %}>{{ code }}</option>{% endfor %}
+            </select>
+          </span>
+        </label>
+        <label class="field">
+          <span>Main cause</span>
+          <span class="control">{{ icon("activity") }}
+            <select name="main_cause" required>
+              <option value="">Choose the main cause</option>
+              {% for c in causes %}<option value="{{ c }}" {% if form.get('main_cause') == c %}selected{% endif %}>{{ c.replace('_', ' ').title() }}</option>{% endfor %}
+            </select>
+          </span>
+        </label>
+        <label class="field">
+          <span>Weather</span>
+          <span class="control">{{ icon("cloud") }}
+            <select name="weather" required>
+              {% for w in weather %}<option value="{{ w }}" {% if form.get('weather') == w %}selected{% endif %}>{{ w.title() }}</option>{% endfor %}
+            </select>
+          </span>
+        </label>
+      </div>
+
+      <div class="divider">GPS location <span class="opt">(optional)</span></div>
+      <div class="form-grid">
+        <label class="field">
+          <span>Latitude</span>
+          <span class="control">{{ icon("crosshair") }}<input name="latitude" value="{{ form.get('latitude', '') }}" inputmode="decimal" placeholder="11.5564"></span>
+        </label>
+        <label class="field">
+          <span>Longitude</span>
+          <span class="control">{{ icon("crosshair") }}<input name="longitude" value="{{ form.get('longitude', '') }}" inputmode="decimal" placeholder="104.9282"></span>
+        </label>
+        <div class="field" style="justify-content:flex-end">
+          <button type="button" class="btn" data-gps>{{ icon("pin") }} Use my location</button>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section>
-    <h2>2. Vehicles</h2>
-    <p class="hint">Fill in one row per vehicle. Leave the type empty for rows you do not need.</p>
-    {% for i in range(max_vehicles) %}
-    <div class="row grid">
-      <label>Vehicle {{ i + 1 }} type
-        <select name="vehicle_type_{{ i }}">
-          <option value="">-</option>
-          {% for t in vehicle_types %}<option value="{{ t }}" {% if form.get('vehicle_type_' ~ i) == t %}selected{% endif %}>{{ t.replace('_', ' ').title() }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Plate number (optional)<input name="plate_{{ i }}" value="{{ form.get('plate_' ~ i, '') }}" placeholder="PP 2A-1234"></label>
+  <section class="card reveal" id="s-vehicles">
+    <div class="card-head">
+      <span class="icon-bubble blue">{{ icon("car") }}</span>
+      <div><h2>2. Vehicles</h2><div class="sub">Every vehicle involved. At least one is needed.</div></div>
     </div>
-    {% endfor %}
+    <div class="card-body" data-repeat data-min="1">
+      {% for i in range(max_vehicles) %}
+      <div class="repeat-item" data-vehicle-row="{{ i }}">
+        <div class="repeat-head">
+          <span class="tag">{{ icon("car") }} Vehicle {{ i + 1 }}</span>
+          {% if i > 0 %}<button type="button" class="btn btn-ghost btn-sm" data-repeat-remove>{{ icon("x") }} Remove</button>{% endif %}
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Type</span>
+            <select name="vehicle_type_{{ i }}">
+              <option value="">Choose the type</option>
+              {% for t in vehicle_types %}<option value="{{ t }}" {% if form.get('vehicle_type_' ~ i) == t %}selected{% endif %}>{{ t.replace('_', ' ').title() }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>Plate number <span class="opt">(optional)</span></span>
+            <input name="plate_{{ i }}" value="{{ form.get('plate_' ~ i, '') }}" placeholder="PP 2A-1234" autocapitalize="characters">
+          </label>
+        </div>
+      </div>
+      {% endfor %}
+      <button type="button" class="add-row is-hidden" data-repeat-add>{{ icon("plus") }} Add another vehicle</button>
+    </div>
   </section>
 
-  <section>
-    <h2>3. Victims</h2>
-    <p class="hint">Fill in one row per injured or killed person. Leave the severity empty for rows you do not need.</p>
-    {% for i in range(max_victims) %}
-    <div class="row grid">
-      <label>Victim {{ i + 1 }} severity
-        <select name="severity_{{ i }}">
-          <option value="">-</option>
-          {% for s in severities %}<option value="{{ s }}" {% if form.get('severity_' ~ i) == s %}selected{% endif %}>{{ s.title() }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Role
-        <select name="role_{{ i }}">
-          <option value="">-</option>
-          {% for r in roles %}<option value="{{ r }}" {% if form.get('role_' ~ i) == r %}selected{% endif %}>{{ r.title() }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>On vehicle
-        <select name="victim_vehicle_{{ i }}">
-          <option value="">- (pedestrian)</option>
-          {% for v in range(max_vehicles) %}<option value="{{ v }}" {% if form.get('victim_vehicle_' ~ i) == v|string %}selected{% endif %}>Vehicle {{ v + 1 }}</option>{% endfor %}
-        </select>
-      </label>
-      <label>Helmet worn
-        <select name="helmet_{{ i }}">
-          <option value="">Not a motorbike / unknown</option>
-          <option value="yes" {% if form.get('helmet_' ~ i) == 'yes' %}selected{% endif %}>Yes</option>
-          <option value="no" {% if form.get('helmet_' ~ i) == 'no' %}selected{% endif %}>No</option>
-        </select>
-      </label>
-      <label>Name (optional)<input name="victim_name_{{ i }}" value="{{ form.get('victim_name_' ~ i, '') }}"></label>
-      <label>Age (optional)<input name="age_{{ i }}" value="{{ form.get('age_' ~ i, '') }}" inputmode="numeric"></label>
-      <label>Sex
-        <select name="sex_{{ i }}">
-          <option value="">Unknown</option>
-          <option value="M" {% if form.get('sex_' ~ i) == 'M' %}selected{% endif %}>M</option>
-          <option value="F" {% if form.get('sex_' ~ i) == 'F' %}selected{% endif %}>F</option>
-        </select>
-      </label>
-      <label>Taken to hospital
-        <select name="hospital_{{ i }}">
-          <option value="">None</option>
-          {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_' ~ i) == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </label>
+  <section class="card reveal" id="s-victims">
+    <div class="card-head">
+      <span class="icon-bubble">{{ icon("hospital") }}</span>
+      <div><h2>3. Victims</h2><div class="sub">Every injured or killed person. Choosing a hospital sends it an alert.</div></div>
     </div>
-    {% endfor %}
+    <div class="card-body" data-repeat data-min="0">
+      {% for i in range(max_victims) %}
+      <div class="repeat-item" data-victim-row="{{ i }}">
+        <div class="repeat-head">
+          <span class="tag">{{ icon("user") }} Victim {{ i + 1 }}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-repeat-remove>{{ icon("x") }} Remove</button>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Severity</span>
+            <select name="severity_{{ i }}">
+              <option value="">Choose the severity</option>
+              {% for s in severities %}<option value="{{ s }}" {% if form.get('severity_' ~ i) == s %}selected{% endif %}>{{ s.title() }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>Road user</span>
+            <select name="role_{{ i }}">
+              <option value="">Driver, passenger or pedestrian?</option>
+              {% for r in roles %}<option value="{{ r }}" {% if form.get('role_' ~ i) == r %}selected{% endif %}>{{ r.title() }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>On vehicle</span>
+            <select name="victim_vehicle_{{ i }}">
+              <option value="">- (pedestrian)</option>
+              {% for v in range(max_vehicles) %}<option value="{{ v }}" {% if form.get('victim_vehicle_' ~ i) == v|string %}selected{% endif %}>Vehicle {{ v + 1 }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span>Helmet worn</span>
+            <select name="helmet_{{ i }}">
+              <option value="">Not a motorbike / unknown</option>
+              <option value="yes" {% if form.get('helmet_' ~ i) == 'yes' %}selected{% endif %}>Yes</option>
+              <option value="no" {% if form.get('helmet_' ~ i) == 'no' %}selected{% endif %}>No</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Name <span class="opt">(optional)</span></span>
+            <input name="victim_name_{{ i }}" value="{{ form.get('victim_name_' ~ i, '') }}" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Age <span class="opt">(optional)</span></span>
+            <input name="age_{{ i }}" value="{{ form.get('age_' ~ i, '') }}" inputmode="numeric" placeholder="0-120">
+          </label>
+          <label class="field">
+            <span>Sex</span>
+            <select name="sex_{{ i }}">
+              <option value="">Unknown</option>
+              <option value="M" {% if form.get('sex_' ~ i) == 'M' %}selected{% endif %}>M</option>
+              <option value="F" {% if form.get('sex_' ~ i) == 'F' %}selected{% endif %}>F</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Taken to hospital</span>
+            <select name="hospital_{{ i }}">
+              <option value="">None</option>
+              {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_' ~ i) == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+      </div>
+      {% endfor %}
+      <button type="button" class="add-row is-hidden" data-repeat-add>{{ icon("plus") }} Add a victim</button>
+    </div>
   </section>
 
-  <button type="submit">Submit report</button>
+  <div class="submit-bar">
+    <span class="summary">{{ icon("info") }} <b data-count-vehicles>0</b> vehicle(s) · <b data-count-victims>0</b> victim(s)</span>
+    <button class="btn btn-primary btn-lg" type="submit">{{ icon("send") }} Submit report</button>
+  </div>
 </form>
 {% endblock %}

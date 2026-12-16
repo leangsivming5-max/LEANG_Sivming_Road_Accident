@@ -1,39 +1,105 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, page_head %}
 {% block title %}Statistics{% endblock %}
+
 {% block content %}
-<h1>Road accident statistics</h1>
-<p class="hint">Counts only. No names, phones or plates exist in the warehouse.
-  {% if last_run %}Data as of {{ last_run.strftime('%Y-%m-%d %H:%M') }}.{% endif %}</p>
+{{ page_head("Road accident statistics", "Counts only: no names, phones or plates exist in the warehouse." ~ (" Data as of " ~ last_run.strftime('%d %b %Y, %H:%M') ~ "." if last_run else ""), "Insights", "chart") }}
 
-<section>
-  <h2>By province</h2>
-  <table>
-    <thead><tr><th>Province</th><th>Accidents</th><th>Deaths</th><th>Serious injuries</th></tr></thead>
-    <tbody>{% for p, n, d, s in by_province %}<tr><td>{{ p }}</td><td>{{ n }}</td><td>{{ d }}</td><td>{{ s }}</td></tr>{% endfor %}</tbody>
-  </table>
-</section>
+{% set accidents = by_province|sum(attribute=1) %}
+{% set deaths = by_province|sum(attribute=2) %}
+{% set serious = by_province|sum(attribute=3) %}
+<div class="kpis reveal">
+  <div class="kpi"><span class="icon-bubble slate">{{ icon("activity") }}</span><div><div class="label">Accidents</div><div class="value" data-count="{{ accidents }}">{{ accidents }}</div><div class="foot">All provinces</div></div></div>
+  <div class="kpi accent"><span class="icon-bubble">{{ icon("x-circle") }}</span><div><div class="label">Deaths</div><div class="value" data-count="{{ deaths }}">{{ deaths }}</div><div class="foot">{{ '%.1f' % (100 * deaths / accidents) if accidents else 0 }} per 100 accidents</div></div></div>
+  <div class="kpi"><span class="icon-bubble amber">{{ icon("hospital") }}</span><div><div class="label">Serious injuries</div><div class="value" data-count="{{ serious }}">{{ serious }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble blue">{{ icon("pin") }}</span><div><div class="label">Most deaths</div><div class="value" style="font-size:20px">{{ by_province[0][0] if by_province else "-" }}</div><div class="foot">{{ by_province[0][2] if by_province else 0 }} deaths</div></div></div>
+</div>
 
-<section>
-  <h2>By main cause</h2>
-  <table>
-    <thead><tr><th>Cause</th><th>Accidents</th><th>Deaths</th></tr></thead>
-    <tbody>{% for c, n, d in by_cause %}<tr><td>{{ c.replace('_', ' ').title() }}</td><td>{{ n }}</td><td>{{ d }}</td></tr>{% endfor %}</tbody>
-  </table>
-</section>
+<div class="grid-2">
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble">{{ icon("pin") }}</span><div><h2>By province</h2><div class="sub">Accidents, sorted by deaths</div></div></div>
+    <div class="card-body">
+      {%- set maxv = (by_province|map(attribute=1)|max) or 1 %}
+      <div class="bars">
+        {% for p, n, d, s in by_province %}
+        <div class="bar-row" data-tip="{{ p }}&#10;{{ n }} accidents · {{ d }} deaths · {{ s }} serious">
+          <span class="bar-label">{{ p }}</span>
+          <span class="bar-track"><span class="bar-fill" style="--w: {{ '%.1f' % (100 * n / maxv) }}%"></span></span>
+          <span class="bar-value">{{ n }}<small>{{ d }} deaths</small></span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <details class="data-table">
+      <summary>Show as table</summary>
+      <table><thead><tr><th>Province</th><th class="num">Accidents</th><th class="num">Deaths</th><th class="num">Serious injuries</th></tr></thead>
+        <tbody>{% for p, n, d, s in by_province %}<tr><td>{{ p }}</td><td class="num">{{ n }}</td><td class="num">{{ d }}</td><td class="num">{{ s }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
 
-<section>
-  <h2>By time of day</h2>
-  <table>
-    <thead><tr><th>Period</th><th>Accidents</th><th>Deaths</th></tr></thead>
-    <tbody>{% for p, n, d in by_period %}<tr><td>{{ p.title() }}</td><td>{{ n }}</td><td>{{ d }}</td></tr>{% endfor %}</tbody>
-  </table>
-</section>
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble amber">{{ icon("activity") }}</span><div><h2>By main cause</h2><div class="sub">Accidents per cause</div></div></div>
+    <div class="card-body">
+      {%- set maxv = (by_cause|map(attribute=1)|max) or 1 %}
+      <div class="bars">
+        {% for c, n, d in by_cause %}
+        <div class="bar-row" data-tip="{{ c.replace('_', ' ').title() }}&#10;{{ n }} accidents · {{ d }} deaths">
+          <span class="bar-label">{{ c.replace('_', ' ').title() }}</span>
+          <span class="bar-track"><span class="bar-fill" style="--w: {{ '%.1f' % (100 * n / maxv) }}%"></span></span>
+          <span class="bar-value">{{ n }}<small>{{ d }} deaths</small></span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <details class="data-table">
+      <summary>Show as table</summary>
+      <table><thead><tr><th>Cause</th><th class="num">Accidents</th><th class="num">Deaths</th></tr></thead>
+        <tbody>{% for c, n, d in by_cause %}<tr><td>{{ c.replace('_', ' ').title() }}</td><td class="num">{{ n }}</td><td class="num">{{ d }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
 
-<section>
-  <h2>Motorbike victims and helmets</h2>
-  <table>
-    <thead><tr><th>Helmet</th><th>Victims</th><th>Deaths</th><th>Share who died</th></tr></thead>
-    <tbody>{% for h, n, d in helmets %}<tr><td>{{ h.replace('_', ' ').title() }}</td><td>{{ n }}</td><td>{{ d }}</td><td>{{ '%.1f' % (100 * d / n) }}%</td></tr>{% endfor %}</tbody>
-  </table>
-</section>
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble blue">{{ icon("sun") }}</span><div><h2>By time of day</h2><div class="sub">Accidents per period</div></div></div>
+    <div class="card-body">
+      {%- set maxv = (by_period|map(attribute=1)|max) or 1 %}
+      <div class="bars">
+        {% for p, n, d in by_period %}
+        <div class="bar-row" data-tip="{{ p.title() }}&#10;{{ n }} accidents · {{ d }} deaths">
+          <span class="bar-label">{{ p.title() }}</span>
+          <span class="bar-track"><span class="bar-fill" style="--w: {{ '%.1f' % (100 * n / maxv) }}%"></span></span>
+          <span class="bar-value">{{ n }}<small>{{ d }} deaths</small></span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <details class="data-table">
+      <summary>Show as table</summary>
+      <table><thead><tr><th>Period</th><th class="num">Accidents</th><th class="num">Deaths</th></tr></thead>
+        <tbody>{% for p, n, d in by_period %}<tr><td>{{ p.title() }}</td><td class="num">{{ n }}</td><td class="num">{{ d }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
+
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble green">{{ icon("helmet") }}</span><div><h2>Motorbike victims and helmets</h2><div class="sub">Share of victims who died (0-100%)</div></div></div>
+    <div class="card-body">
+      <div class="bars">
+        {% for h, n, d in helmets %}
+        {% set share = 100 * d / n if n else 0 %}
+        <div class="bar-row" data-tip="{{ h.replace('_', ' ').title() }}&#10;{{ d }} of {{ n }} victims died ({{ '%.1f' % share }}%)">
+          <span class="bar-label">{{ icon("helmet") }} {{ h.replace('_', ' ').title() }}</span>
+          <span class="bar-track"><span class="bar-fill" style="--w: {{ '%.1f' % share }}%"></span></span>
+          <span class="bar-value">{{ '%.1f' % share }}%<small>{{ d }} / {{ n }}</small></span>
+        </div>
+        {% else %}
+        <p class="muted">No motorbike victims with a known helmet status yet.</p>
+        {% endfor %}
+      </div>
+    </div>
+    <details class="data-table">
+      <summary>Show as table</summary>
+      <table><thead><tr><th>Helmet</th><th class="num">Victims</th><th class="num">Deaths</th><th class="num">Share who died</th></tr></thead>
+        <tbody>{% for h, n, d in helmets %}<tr><td>{{ h.replace('_', ' ').title() }}</td><td class="num">{{ n }}</td><td class="num">{{ d }}</td><td class="num">{{ '%.1f' % (100 * d / n) }}%</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
+</div>
 {% endblock %}

@@ -1,31 +1,74 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, avatar, page_head %}
 {% block title %}Users{% endblock %}
 {% block content %}
-<h1>Users</h1>
-<p class="hint">Approve a request only after checking the person really works in that role (for example, call the hospital or police station).</p>
-<section>
-  <table>
-    <thead><tr><th>User</th><th>Asked for</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
-    <tbody>
-    {% for u in users %}
-      <tr>
-        <td><strong>{{ u.username }}</strong><br>{{ u.full_name }}<br><span class="hint">{{ u.phone }}</span></td>
-        <td>{{ u.requested_role.title() }}{% if u.reporter_type and u.requested_role == 'REPORTER' %} ({{ u.reporter_type.title() }}){% endif %}{% if u.hospital_name %}<br><span class="hint">{{ u.hospital_name }}</span>{% endif %}</td>
-        <td><span class="tag {{ u.status }}">{{ u.status.title() }}</span>{% if u.locked_until %}<br><span class="hint">locked</span>{% endif %}</td>
-        <td class="hint">{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else '-' }}</td>
-        <td>
-          {% if u.user_id != user.user_id %}
-            {% for action in (['approve', 'reject'] if u.status == 'PENDING' else (['disable'] if u.status == 'ACTIVE' else ['approve'])) + (['unlock'] if u.locked_until else []) %}
-            <form method="post" action="{{ url_for('admin_user_action', user_id=u.user_id, action=action) }}">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="small {% if action != 'approve' %}secondary{% endif %}">{{ action.title() }}</button>
-            </form>
-            {% endfor %}
-          {% else %}<span class="hint">you</span>{% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+{{ page_head("Users", "Approve a request only after checking the person really works in that role, for example by calling the hospital or police station.", "Administration", "users") }}
+
+{% set by_status = users|groupby("status") %}
+{% set counts = {} %}{% for s, items in by_status %}{% set _ = counts.update({s: items|length}) %}{% endfor %}
+<div class="kpis stagger">
+  <div class="kpi {% if counts.get('PENDING') %}accent{% endif %}"><span class="icon-bubble">{{ icon("user-plus") }}</span><div><div class="label">Waiting for approval</div><div class="value">{{ counts.get('PENDING', 0) }}</div><div class="foot">{{ "Review these first" if counts.get('PENDING') else "Nothing to review" }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble green">{{ icon("check-circle") }}</span><div><div class="label">Active accounts</div><div class="value">{{ counts.get('ACTIVE', 0) }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble slate">{{ icon("ban") }}</span><div><div class="label">Rejected or disabled</div><div class="value">{{ counts.get('REJECTED', 0) + counts.get('DISABLED', 0) }}</div></div></div>
+</div>
+
+<section class="card reveal">
+  <div class="card-head">
+    <div><h2>All accounts</h2><div class="sub">Pending requests are listed first</div></div>
+    <div class="tools" data-table-filter="users-table">
+      <label class="search"><span class="sr-only">Search users</span>{{ icon("search") }}<input type="search" placeholder="Search name or username"></label>
+      <div class="chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip active" data-status="ALL" aria-pressed="true">All <span class="n">{{ users|length }}</span></button>
+        <button type="button" class="chip" data-status="PENDING" aria-pressed="false">Pending <span class="n">{{ counts.get('PENDING', 0) }}</span></button>
+        <button type="button" class="chip" data-status="ACTIVE" aria-pressed="false">Active</button>
+        <button type="button" class="chip" data-status="DISABLED" aria-pressed="false">Disabled</button>
+      </div>
+    </div>
+  </div>
+  <div class="card-body flush">
+    <div class="table-wrap">
+      <table class="responsive" id="users-table">
+        <thead><tr><th>User</th><th>Asked for</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
+        <tbody>
+        {% for u in users %}
+          <tr data-row data-status="{{ u.status }}">
+            <td class="primary" data-label="User">
+              <div class="person">{{ avatar(u.full_name, u.user_id) }}
+                <div><div class="cell-title">{{ u.full_name }}</div><div class="cell-sub">@{{ u.username }} · <span class="masked-text">{{ u.phone }}</span></div></div>
+              </div>
+            </td>
+            <td data-label="Asked for"><div>
+              <div class="cell-title">{{ u.requested_role.title() }}{% if u.reporter_type and u.requested_role == 'REPORTER' %} · {{ u.reporter_type.title() }}{% endif %}</div>
+              {% if u.hospital_name %}<div class="cell-sub">{{ icon("hospital") }} {{ u.hospital_name }}</div>{% endif %}
+              <div class="cell-sub">Requested {{ u.created_at.strftime('%d %b %Y') }}</div>
+            </div></td>
+            <td data-label="Status"><div>
+              <span class="badge {{ u.status }} {% if u.status == 'PENDING' %}pulse{% endif %}">{{ u.status.title() }}</span>
+              {% if u.is_locked %}<div style="margin-top:6px"><span class="badge bad plain">{{ icon("lock") }} Locked</span></div>{% endif %}
+            </div></td>
+            <td data-label="Last sign-in" class="nowrap">{% if u.last_login_at %}<div>{{ u.last_login_at.strftime('%d %b %Y') }}<div class="cell-sub">{{ u.last_login_at.strftime('%H:%M') }}</div></div>{% else %}<span class="muted">Never</span>{% endif %}</td>
+            <td data-label="Actions">
+              {% if u.user_id != user.user_id %}
+              <div class="actions">
+                {% for action in (['approve', 'reject'] if u.status == 'PENDING' else (['disable'] if u.status == 'ACTIVE' else ['approve'])) + (['unlock'] if u.locked_until else []) %}
+                <form method="post" action="{{ url_for('admin_user_action', user_id=u.user_id, action=action) }}"
+                  {% if action == 'reject' %}data-confirm="Reject {{ u.username }}?" data-confirm-text="They will not be able to sign in. You can approve them later." data-confirm-button="Reject"{% endif %}
+                  {% if action == 'disable' %}data-confirm="Disable {{ u.username }}?" data-confirm-text="They are signed out at once and cannot sign in until you approve them again." data-confirm-button="Disable"{% endif %}>
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  {% if action == 'approve' %}<button class="btn btn-ok btn-sm" type="submit">{{ icon("check") }} Approve</button>
+                  {% elif action == 'unlock' %}<button class="btn btn-sm" type="submit">{{ icon("unlock") }} Unlock</button>
+                  {% else %}<button class="btn btn-danger btn-sm" type="submit">{{ icon("x" if action == 'reject' else "ban") }} {{ action.title() }}</button>{% endif %}
+                </form>
+                {% endfor %}
+              </div>
+              {% else %}<span class="badge info plain">{{ icon("user") }} You</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+          <tr class="no-match is-hidden"><td colspan="5">No account matches your search.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </section>
 {% endblock %}

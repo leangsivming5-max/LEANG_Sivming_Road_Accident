@@ -1,35 +1,72 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, pw_field, pw_rules %}
+{% set auth_layout = true %}
 {% block title %}Register{% endblock %}
 {% block content %}
-<section style="max-width: 560px; margin: 0 auto;">
-  <h1>Register</h1>
-  <p class="hint">Choose your own password. An admin checks your request before you can sign in.</p>
-  {% if errors %}<div class="errors"><strong>Please fix:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+<div class="auth-card wide">
+  {% if user %}<div class="auth-top"><a class="btn btn-ghost btn-sm" href="{{ url_for('home') }}">{{ icon("arrow-right") }} Back to the app</a></div>{% endif %}
+  <h1>Request an account</h1>
+  <p class="lead">Choose your own password. An admin checks your request before you can sign in.</p>
+
+  {% if errors %}
+  <div class="alert alert-error" role="alert">{{ icon("alert") }}
+    <div><strong>Please fix the following:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  </div>
+  {% endif %}
+
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <div class="grid">
-      <label>Username<input name="username" value="{{ form.get('username', '') }}" autocomplete="username" required></label>
-      <label>Full name<input name="full_name" value="{{ form.get('full_name', '') }}" required></label>
-      <label>Phone<input name="phone" value="{{ form.get('phone', '') }}" inputmode="numeric" required></label>
-      <label>I need access as
-        <select name="requested_role" required>
-          <option value="">Choose</option>
-          {% for key, (role, rtype, label) in roles.items() %}<option value="{{ key }}" {% if form.get('requested_role') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-        </select>
+    <div class="form-grid">
+      <label class="field" for="username">
+        <span>Username</span>
+        <span class="control">{{ icon("user") }}<input id="username" name="username" value="{{ form.get('username', '') }}" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9_.]{3,40}" title="3 to 40 letters, digits, _ or ." required></span>
+        <span class="field-hint">3-40 letters, digits, _ or . (no spaces)</span>
       </label>
-      <label>Hospital (hospital staff only)
-        <select name="hospital_id">
-          <option value="">-</option>
-          {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
+      <label class="field" for="full_name">
+        <span>Full name</span>
+        <span class="control">{{ icon("users") }}<input id="full_name" name="full_name" value="{{ form.get('full_name', '') }}" autocomplete="name" required></span>
+      </label>
+      <label class="field" for="phone">
+        <span>Phone</span>
+        <span class="control">{{ icon("phone") }}<input id="phone" name="phone" value="{{ form.get('phone', '') }}" inputmode="numeric" autocomplete="tel" placeholder="012 345 678" required></span>
+        <span class="field-hint">8 to 12 digits</span>
+      </label>
+      <label class="field" for="requested_role">
+        <span>I need access as</span>
+        <span class="control">{{ icon("badge") }}
+          <select id="requested_role" name="requested_role" required data-role-select>
+            <option value="">Choose your role</option>
+            {% for key, (role, rtype, label) in roles.items() %}<option value="{{ key }}" data-needs-code="{{ 1 if key in code_roles else 0 }}" {% if form.get('requested_role') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </span>
+      </label>
+      <label class="field" for="hospital_id" data-show-for-hospital>
+        <span>Your hospital</span>
+        <span class="control">{{ icon("hospital") }}
+          <select id="hospital_id" name="hospital_id">
+            <option value="">Choose your hospital</option>
+            {% for id, name in hospitals %}<option value="{{ id }}" {% if form.get('hospital_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </span>
+      </label>
+      <label class="field" for="org_code" data-show-for-code>
+        <span>Organization code</span>
+        <span class="control">{{ icon("building") }}<input id="org_code" type="text" name="org_code" autocomplete="off" spellcheck="false" autocapitalize="none"></span>
+        <span class="field-hint">Ask your organization. Citizens don't need one.</span>
       </label>
     </div>
-    <div class="grid" style="margin-top: 12px;">
-      <label>Password<input type="password" name="password" autocomplete="new-password" required></label>
-      <label>Password again<input type="password" name="password_again" autocomplete="new-password" required></label>
+
+    <div class="divider">Your password</div>
+    <div class="form-grid">
+      {{ pw_field("password", "password", "Password", "new-password") }}
+      {{ pw_field("password_again", "password_again", "Password again", "new-password") }}
     </div>
-    <p class="hint">At least 8 characters, including at least one number.</p>
-    <button type="submit">Request account</button>
+    {{ pw_rules("password", "password_again") }}
+
+    <div class="form-actions">
+      <button class="btn btn-primary btn-lg btn-block" type="submit">{{ icon("send") }} Request account</button>
+    </div>
   </form>
-</section>
+  <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+</div>
 {% endblock %}

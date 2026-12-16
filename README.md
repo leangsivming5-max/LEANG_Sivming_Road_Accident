@@ -59,6 +59,9 @@ Open `.env` and set:
 
 - `ROAD_APP_PASSWORD`: a strong password of your choice for the database.
 - `FLASK_SECRET_KEY`: the 64-character value printed by the command above.
+- `ORG_CODE_POLICE`, `ORG_CODE_AMBULANCE`, `ORG_CODE_HOSPITAL`, `ORG_CODE_JOURNALIST`, `ORG_CODE_ANALYST`:
+  one join code per organization (see [Accounts](#accounts)). Put each in single quotes if it contains `$`.
+  Leave a code empty to close registration for that role.
 
 `.env` is listed in `.gitignore`. **Never commit it.**
 
@@ -127,6 +130,8 @@ Open **http://localhost:5000** and sign in as the admin.
 ### Accounts
 
 1. A new user opens **Register**, chooses their own password and the role they need.
+   Everyone except citizen reporters must also type their **organization code** (from `.env`),
+   which the organization gives to its own staff. A wrong code is logged in `auth_audit` as `REGISTER_BAD_CODE`.
 2. The admin opens **Users** and checks the person really holds that role, for example by calling their hospital or police station. Then the admin clicks **Approve** or **Reject**.
 3. The user can now sign in.
 

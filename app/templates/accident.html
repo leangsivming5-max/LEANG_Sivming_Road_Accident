@@ -1,46 +1,83 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, page_head %}
 {% block title %}Accident #{{ a.accident_id }}{% endblock %}
 {% block content %}
-<h1>Accident #{{ a.accident_id }}</h1>
-<p class="hint">{% if full_view %}Full view: personal details are visible to your role.{% else %}Protected view: names are masked and plates are hidden for your role.{% endif %}</p>
+{% call page_head("Accident #" ~ a.accident_id, a.place ~ " · " ~ a.occurred_at.strftime('%d %b %Y, %H:%M'), a.main_cause.replace('_', ' ').title(), "activity") %}
+  <span class="badge {{ a.status }}">{{ a.status.title() }}</span>
+  <a class="btn" href="{{ url_for('hospital_alerts') if user.role == 'HOSPITAL' else url_for('latest_reports') }}">{{ icon("list") }} Back to list</a>
+{% endcall %}
 
-<section>
-  <div class="grid">
-    <div><span class="hint">When</span><br>{{ a.occurred_at.strftime('%Y-%m-%d %H:%M') }}</div>
-    <div><span class="hint">Where</span><br>{{ a.place }}{% if a.road_code %} · {{ a.road_code }}{% endif %}</div>
-    <div><span class="hint">Cause</span><br>{{ a.main_cause.replace('_', ' ').title() }}</div>
-    <div><span class="hint">Conditions</span><br>{{ a.weather.title() }}, {{ a.light_condition.title() }}</div>
-    <div><span class="hint">Status</span><br>{{ a.status.title() }}</div>
-    <div><span class="hint">Reported by</span><br>{{ a.reporter_type.title() }} · {{ a.reporter_phone }}</div>
-    {% if full_view and a.latitude %}<div><span class="hint">GPS</span><br>{{ a.latitude }}, {{ a.longitude }}</div>{% endif %}
+{% if full_view %}
+<div class="privacy full">{{ icon("eye", "i-lg") }}<div><b>Full view.</b> Names, plates, GPS and phone numbers are visible to your role. Handle them with care.</div></div>
+{% else %}
+<div class="privacy masked">{{ icon("shield", "i-lg") }}<div><b>Protected view.</b> Names are masked, plates and GPS are hidden for your role.</div></div>
+{% endif %}
+
+{% set fatal = victims|selectattr("severity", "equalto", "FATAL")|list|length %}
+{% set serious = victims|selectattr("severity", "equalto", "SERIOUS")|list|length %}
+<div class="kpis stagger">
+  <div class="kpi"><span class="icon-bubble blue">{{ icon("car") }}</span><div><div class="label">Vehicles</div><div class="value">{{ vehicles|length }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble slate">{{ icon("users") }}</span><div><div class="label">Victims{% if not full_view and user.role == 'HOSPITAL' %} (your hospital){% endif %}</div><div class="value">{{ victims|length }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble amber">{{ icon("hospital") }}</span><div><div class="label">Serious</div><div class="value">{{ serious }}</div></div></div>
+  <div class="kpi {% if fatal %}accent{% endif %}"><span class="icon-bubble">{{ icon("activity") }}</span><div><div class="label">Deaths</div><div class="value">{{ fatal }}</div></div></div>
+</div>
+
+<section class="card reveal">
+  <div class="card-head"><span class="icon-bubble">{{ icon("info") }}</span><div><h2>Details</h2><div class="sub">What the reporter recorded</div></div></div>
+  <div class="card-body">
+    <div class="facts">
+      <div class="fact">{{ icon("clock") }}<div><div class="k">When</div><div class="v">{{ a.occurred_at.strftime('%d %b %Y, %H:%M') }}</div></div></div>
+      <div class="fact">{{ icon("pin") }}<div><div class="k">Where</div><div class="v">{{ a.place }}</div></div></div>
+      <div class="fact">{{ icon("route") }}<div><div class="k">Road</div><div class="v">{{ a.road_code or "Not recorded" }}</div></div></div>
+      <div class="fact">{{ icon("activity") }}<div><div class="k">Cause</div><div class="v">{{ a.main_cause.replace('_', ' ').title() }}</div></div></div>
+      <div class="fact">{{ icon("cloud") }}<div><div class="k">Conditions</div><div class="v">{{ a.weather.title() }}, {{ a.light_condition.title() }}</div></div></div>
+      <div class="fact">{{ icon("phone") }}<div><div class="k">Reported by</div><div class="v">{{ a.reporter_type.title() }} · <span class="{{ '' if full_view else 'masked-text' }}">{{ a.reporter_phone }}</span></div></div></div>
+      {% if full_view and a.latitude %}<div class="fact">{{ icon("crosshair") }}<div><div class="k">GPS</div><div class="v mono">{{ a.latitude }}, {{ a.longitude }}</div></div></div>{% endif %}
+    </div>
   </div>
 </section>
 
-<section>
-  <h2>Vehicles</h2>
-  <table>
-    <thead><tr><th>Type</th><th>Plate</th></tr></thead>
-    <tbody>{% for v in vehicles %}<tr><td>{{ v.vehicle_type.replace('_', ' ').title() }}</td><td>{{ v.plate_number or '-' }}</td></tr>{% endfor %}</tbody>
-  </table>
-</section>
+<div class="grid-2">
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble blue">{{ icon("car") }}</span><div><h2>Vehicles</h2><div class="sub">{{ vehicles|length }} involved</div></div></div>
+    <div class="card-body flush">
+      <table>
+        <thead><tr><th>#</th><th>Type</th><th>Plate</th></tr></thead>
+        <tbody>{% for v in vehicles %}
+          <tr><td class="muted">{{ loop.index }}</td><td class="cell-title">{{ v.vehicle_type.replace('_', ' ').title() }}</td>
+              <td>{% if v.plate_number == 'hidden' %}<span class="badge plain">{{ icon("lock") }} Hidden</span>{% elif v.plate_number %}<span class="mono">{{ v.plate_number }}</span>{% else %}<span class="muted">-</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
 
-<section>
-  <h2>Victims</h2>
-  <table>
-    <thead><tr><th>Name</th><th>Age</th><th>Sex</th><th>Role</th><th>Helmet</th><th>Severity</th><th>Hospital</th></tr></thead>
-    <tbody>
-    {% for v in victims %}
-      <tr>
-        <td>{{ v.full_name or 'Unknown' }}</td>
-        <td>{{ v.age if v.age is not none else '-' }}</td>
-        <td>{{ v.sex or '-' }}</td>
-        <td>{{ v.road_user_role.title() }}</td>
-        <td>{{ 'Yes' if v.helmet_worn else ('No' if v.helmet_worn == false else '-') }}</td>
-        <td>{{ v.severity.title() }}</td>
-        <td>{{ v.hospital or '-' }}</td>
-      </tr>
-    {% else %}<tr><td colspan="7" class="hint">No victims you can see.</td></tr>{% endfor %}
-    </tbody>
-  </table>
-</section>
+  <section class="card reveal">
+    <div class="card-head"><span class="icon-bubble">{{ icon("hospital") }}</span><div><h2>Victims</h2><div class="sub">{{ "People sent to your hospital" if user.role == 'HOSPITAL' else "Everyone injured or killed" }}</div></div></div>
+    <div class="card-body flush">
+      {% if victims %}
+      <div class="table-wrap">
+        <table class="responsive">
+          <thead><tr><th>Person</th><th>Role</th><th>Helmet</th><th>Severity</th><th>Hospital</th></tr></thead>
+          <tbody>
+          {% for v in victims %}
+            <tr>
+              <td class="primary" data-label="Person">
+                <div class="cell-title {{ '' if full_view else 'masked-text' }}">{{ v.full_name or 'Unknown' }}</div>
+                <div class="cell-sub">{{ v.age if v.age is not none else '?' }} yrs · {{ v.sex or '?' }}</div>
+              </td>
+              <td data-label="Role">{{ v.road_user_role.title() }}</td>
+              <td data-label="Helmet">{% if v.helmet_worn %}<span class="badge ok plain">{{ icon("helmet") }} Yes</span>{% elif v.helmet_worn == false %}<span class="badge bad plain">{{ icon("helmet") }} No</span>{% else %}<span class="muted">-</span>{% endif %}</td>
+              <td data-label="Severity"><span class="badge {{ v.severity }}">{{ v.severity.title() }}</span></td>
+              <td data-label="Hospital">{{ v.hospital or '-' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty"><span class="icon-bubble">{{ icon("users", "i-xl") }}</span><h3>No victims you can see</h3><p>Nobody was injured, or no one was sent to your hospital.</p></div>
+      {% endif %}
+    </div>
+  </section>
+</div>
 {% endblock %}

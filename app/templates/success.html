@@ -1,19 +1,38 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon %}
 {% block title %}Report saved{% endblock %}
 {% block content %}
-<div class="ok">
-  <h1>Report #{{ accident_id }} saved</h1>
-  <p>{{ report.vehicles|length }} vehicle(s) and {{ report.victims|length }} victim(s) recorded.</p>
+<div class="card">
+  <div class="hero-card">
+    <div class="hero-icon ok">{{ icon("check") }}</div>
+    <h1>Report #{{ accident_id }} saved</h1>
+    <p>{{ report.vehicles|length }} vehicle(s) and {{ report.victims|length }} victim(s) recorded. Thank you, every report helps make the roads safer.</p>
+    <div class="link-row">
+      <a class="btn btn-primary" href="{{ url_for('accident_detail', accident_id=accident_id) }}">{{ icon("eye") }} Open this report</a>
+      <a class="btn" href="{{ url_for('report_form') }}">{{ icon("plus") }} Make another report</a>
+      <a class="btn btn-ghost" href="{{ url_for('latest_reports') }}">{{ icon("list") }} See reports</a>
+    </div>
+  </div>
 </div>
 
-<section>
-  <h2>Hospital alerts</h2>
-  {% if alerts %}
-  <ul>{% for name, count in alerts %}<li><strong>{{ name }}</strong>: {{ count }} injured person(s) on the way</li>{% endfor %}</ul>
-  {% else %}
-  <p class="hint">No injured person was sent to a hospital, so no alert was sent.</p>
-  {% endif %}
+<section class="card reveal">
+  <div class="card-head">
+    <span class="icon-bubble {{ 'green' if alerts else 'slate' }}">{{ icon("bell") }}</span>
+    <div><h2>Hospital alerts</h2><div class="sub">Sent automatically when the report was saved</div></div>
+  </div>
+  <div class="card-body">
+    {% if alerts %}
+    <ul class="alert-list">
+      {% for name, count in alerts %}
+      <li><span class="icon-bubble green">{{ icon("hospital") }}</span><div><div class="cell-title">{{ name }}</div><div class="cell-sub">Alert sent · injured person(s) on the way</div></div><span class="n">{{ count }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty" style="padding:20px">
+      <h3>No alert was needed</h3>
+      <p>No injured person was sent to a hospital in this report.</p>
+    </div>
+    {% endif %}
+  </div>
 </section>
-
-<p><a href="{{ url_for('report_form') }}">Make another report</a> · <a href="{{ url_for('latest_reports') }}">See reports</a> · <a href="{{ url_for('accident_detail', accident_id=accident_id) }}">Open this report</a></p>
 {% endblock %}

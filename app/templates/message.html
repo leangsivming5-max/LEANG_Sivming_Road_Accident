@@ -1,9 +1,19 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<section>
-  <h1>{{ title }}</h1>
-  <p>{{ text }}</p>
-  <p><a href="{{ url_for('home') }}">Go to the start page</a></p>
-</section>
+{% set k = kind|default("ok") %}
+<div class="{% if user %}card reveal{% else %}auth-card{% endif %}">
+  <div class="hero-card">
+    <div class="hero-icon {{ 'ok' if k == 'ok' else ('warn' if k == 'warn' else '') }}">
+      {{ icon({"ok": "check", "warn": "alert", "lock": "lock"}.get(k, "info")) }}
+    </div>
+    <h1>{{ title }}</h1>
+    <p>{{ text }}</p>
+    <div class="link-row">
+      <a class="btn btn-primary" href="{{ url_for('home') }}">{{ icon("home") }} Go to the start page</a>
+      {% if not user %}<a class="btn" href="{{ url_for('login') }}">{{ icon("log-in") }} Sign in</a>{% endif %}
+    </div>
+  </div>
+</div>
 {% endblock %}

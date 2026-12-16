@@ -1,23 +1,65 @@
 {% extends "base.html" %}
-{% block title %}Latest reports{% endblock %}
+{% from "_ui.html" import icon, page_head %}
+{% block title %}{{ "My reports" if only_mine else "Latest reports" }}{% endblock %}
 {% block content %}
-<h1>{{ "My reports" if only_mine else "Latest reports" }}</h1>
-<section>
-  <table>
-    <thead><tr><th>#</th><th>When</th><th>Where</th><th>Cause</th><th>Status</th><th>Victims</th><th>Deaths</th></tr></thead>
-    <tbody>
-    {% for id, occurred, place, cause, status, victims, deaths in rows %}
-      <tr>
-        <td><a href="{{ url_for('accident_detail', accident_id=id) }}">#{{ id }}</a></td>
-        <td>{{ occurred.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td>{{ place }}</td>
-        <td>{{ cause.replace('_', ' ').title() }}</td>
-        <td>{{ status.title() }}</td>
-        <td>{{ victims }}</td>
-        <td>{{ deaths }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
+{% call page_head("My reports" if only_mine else "Latest reports",
+                  "Reports you submitted, newest first." if only_mine else "The 20 newest reports from all reporters, with full details for your role.",
+                  "Reporting", "list") %}
+  <a class="btn btn-primary" href="{{ url_for('report_form') }}">{{ icon("plus") }} New report</a>
+{% endcall %}
+
+{% set total_victims = rows|sum(attribute=5) %}
+{% set total_deaths = rows|sum(attribute=6) %}
+<div class="kpis stagger">
+  <div class="kpi"><span class="icon-bubble slate">{{ icon("list") }}</span><div><div class="label">Reports shown</div><div class="value">{{ rows|length }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble amber">{{ icon("users") }}</span><div><div class="label">Victims</div><div class="value">{{ total_victims }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble">{{ icon("activity") }}</span><div><div class="label">Deaths</div><div class="value">{{ total_deaths }}</div></div></div>
+</div>
+
+<section class="card reveal">
+  <div class="card-head">
+    <div><h2>Reports</h2><div class="sub">Open a report to see vehicles and victims</div></div>
+    {% if rows %}
+    <div class="tools" data-table-filter="reports-table">
+      <label class="search"><span class="sr-only">Search reports</span>{{ icon("search") }}<input type="search" placeholder="Search place, cause, #id"></label>
+      <div class="chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip active" data-status="ALL" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-status="REPORTED" aria-pressed="false">Reported</button>
+        <button type="button" class="chip" data-status="CONFIRMED" aria-pressed="false">Confirmed</button>
+        <button type="button" class="chip" data-status="CLOSED" aria-pressed="false">Closed</button>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  <div class="card-body flush">
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="responsive" id="reports-table">
+        <thead><tr><th>Report</th><th>When</th><th>Where</th><th>Cause</th><th>Status</th><th class="num">Victims</th><th class="num">Deaths</th></tr></thead>
+        <tbody>
+        {% for id, occurred, place, cause, status, victims, deaths in rows %}
+          <tr data-row data-status="{{ status }}">
+            <td class="primary" data-label="Report"><a class="row-link" href="{{ url_for('accident_detail', accident_id=id) }}">#{{ id }} {{ icon("arrow-right") }}</a></td>
+            <td data-label="When" class="nowrap"><div>{{ occurred.strftime('%d %b %Y') }}<div class="cell-sub">{{ occurred.strftime('%H:%M') }}</div></div></td>
+            <td data-label="Where">{{ place }}</td>
+            <td data-label="Cause">{{ cause.replace('_', ' ').title() }}</td>
+            <td data-label="Status"><span class="badge {{ status }}">{{ status.title() }}</span></td>
+            <td data-label="Victims" class="num">{{ victims }}</td>
+            <td data-label="Deaths" class="num">{% if deaths %}<span class="badge FATAL plain">{{ deaths }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+          <tr class="no-match is-hidden"><td colspan="7">No report matches your search.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty">
+      <span class="icon-bubble">{{ icon("inbox", "i-xl") }}</span>
+      <h3>No reports yet</h3>
+      <p>{{ "When you submit a report, it appears here." if only_mine else "Reports appear here as soon as they are submitted." }}</p>
+      <a class="btn btn-primary" href="{{ url_for('report_form') }}">{{ icon("plus") }} Make the first report</a>
+    </div>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

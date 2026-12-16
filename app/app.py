@@ -34,6 +34,7 @@ from security import (
 )
 
 ICT = timezone(timedelta(hours=7))  # Cambodia time
+ASSET_VERSION = "2"  # bump after changing static/css or static/js so browsers fetch the new files
 
 # Checked when the username does not exist, so a wrong username takes as long as a wrong password.
 DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
@@ -55,6 +56,15 @@ REQUESTABLE_ROLES = {
     "HOSPITAL": ("HOSPITAL", None, "Hospital staff"),
     "JOURNALIST": ("JOURNALIST", None, "Journalist"),
     "ANALYST": ("ANALYST", None, "Analyst"),
+}
+# Organization join codes: everyone except citizen reporters must type their organization's code
+# when registering. The codes live in .env only (never in Git). Each person still has their own password.
+ORG_CODE_KEYS = {
+    "REPORTER_AMBULANCE": "ORG_CODE_AMBULANCE",
+    "POLICE": "ORG_CODE_POLICE",
+    "HOSPITAL": "ORG_CODE_HOSPITAL",
+    "JOURNALIST": "ORG_CODE_JOURNALIST",
+    "ANALYST": "ORG_CODE_ANALYST",
 }
 CAN_REPORT = {"REPORTER", "POLICE", "ADMIN"}
 CAN_SEE_ALL_REPORTS = {"POLICE", "ADMIN"}
@@ -170,7 +180,27 @@ def template_helpers():
         "CAN_REPORT": CAN_REPORT,
         "CAN_SEE_ALL_REPORTS": CAN_SEE_ALL_REPORTS,
         "CAN_SEE_STATS": CAN_SEE_STATS,
+        "nav_counts": nav_counts(g.get("user")),
+        "asset_version": ASSET_VERSION,
     }
+
+
+def nav_counts(user):
+    """Small numbers shown next to sidebar links (work waiting for this user)."""
+    counts = {"pending_users": 0, "open_alerts": 0}
+    if not user:
+        return counts
+    try:
+        if user["role"] == "ADMIN":
+            counts["pending_users"] = db().run("SELECT count(*) FROM app_users WHERE status = 'PENDING'")[0][0]
+        elif user["role"] == "HOSPITAL":
+            counts["open_alerts"] = db().run(
+                "SELECT count(*) FROM hospital_alerts WHERE hospital_id = :h AND acknowledged_at IS NULL",
+                h=user["hospital_id"],
+            )[0][0]
+    except Exception:  # never break a page (or an error page) because of a badge
+        pass
+    return counts
 
 
 def login_required(*roles):
@@ -190,7 +220,26 @@ def login_required(*roles):
 
 @app.errorhandler(403)
 def forbidden(_error):
-    return render_template("message.html", title="Not allowed", text="Your role cannot open this page."), 403
+    return render_template("message.html", title="Not allowed", text="Your role cannot open this page.", kind="lock"), 403
+
+
+@app.errorhandler(400)
+def bad_request(error):
+    return render_template("message.html", title="Something went wrong", text=error.description, kind="warn"), 400
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    return render_template(
+        "message.html", title="Page not found", text="This page or record does not exist.", kind="warn"
+    ), 404
+
+
+@app.errorhandler(500)
+def server_error(_error):
+    return render_template(
+        "message.html", title="Server error", text="Something failed on our side. Please try again.", kind="warn"
+    ), 500
 
 
 # ---------- Accounts ----------
@@ -234,6 +283,14 @@ def register():
             errors.append("Choose the role you need.")
         elif choice == "HOSPITAL" and hospital_id not in {h[0] for h in hospitals}:
             errors.append("Choose your hospital.")
+        if choice in ORG_CODE_KEYS:
+            expected = ENV.get(ORG_CODE_KEYS[choice], "")
+            sent = form.get("org_code", "")
+            if not expected:
+                errors.append("Registration for this role is closed. Contact the admin.")
+            elif not secrets.compare_digest(sent.encode(), expected.encode()):
+                errors.append("Wrong organization code. Ask your organization for it.")
+                audit(username or "(empty)", "REGISTER_BAD_CODE", f"for {choice}")
         if not errors and db().run("SELECT 1 FROM app_users WHERE username = :u", u=username):
             errors.append("That username is taken. Choose another one.")
 
@@ -257,7 +314,12 @@ def register():
                 text="Your account was created. An admin must approve it before you can sign in.",
             )
     return render_template(
-        "register.html", form=form, errors=errors, hospitals=hospitals, roles=REQUESTABLE_ROLES
+        "register.html",
+        form=form,
+        errors=errors,
+        hospitals=hospitals,
+        roles=REQUESTABLE_ROLES,
+        code_roles=set(ORG_CODE_KEYS),
     ), (400 if errors else 200)
 
 
@@ -364,8 +426,12 @@ def admin_users():
         "FROM app_users u LEFT JOIN hospitals h USING (hospital_id) "
         "ORDER BY (u.status = 'PENDING') DESC, u.created_at DESC",
     )
+    now = datetime.now(ICT)
     for u in users:
         u["phone"] = mask_phone(u["phone"])
+        u["created_at"] = u["created_at"].astimezone(ICT)
+        u["last_login_at"] = u["last_login_at"].astimezone(ICT) if u["last_login_at"] else None
+        u["is_locked"] = bool(u["locked_until"] and u["locked_until"] > now)
     return render_template("admin_users.html", users=users)
 
 
@@ -756,4 +822,7 @@ if __name__ == "__main__":
         raise SystemExit("ROAD_APP_PASSWORD is missing in .env")
     if len(ENV.get("FLASK_SECRET_KEY", "")) < 32:
         raise SystemExit("FLASK_SECRET_KEY is missing in .env (see the setup steps).")
+    missing = sorted(key for key in ORG_CODE_KEYS.values() if not ENV.get(key))
+    if missing:
+        print("Note: no code set in .env for", ", ".join(missing), "- registration for those roles is closed.")
     app.run(host="127.0.0.1", port=5000, debug=False)

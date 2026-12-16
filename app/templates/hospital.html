@@ -1,31 +1,67 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon, page_head %}
 {% block title %}Hospital alerts{% endblock %}
 {% block content %}
-<h1>Alerts for {{ user.hospital_name }}</h1>
-<p class="hint">Injured people on their way to your hospital. Names are hidden; open an alert for ages and severity.</p>
-<section>
-  <table>
-    <thead><tr><th>Sent</th><th>Accident</th><th>Where</th><th>Injured</th><th>Status</th></tr></thead>
-    <tbody>
-    {% for a in alerts %}
-      <tr>
-        <td>{{ a.sent_at.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td><a href="{{ url_for('accident_detail', accident_id=a.accident_id) }}">#{{ a.accident_id }}</a><br><span class="hint">{{ a.main_cause.replace('_', ' ').title() }}</span></td>
-        <td>{{ a.place }}</td>
-        <td><strong>{{ a.injured_count }}</strong></td>
-        <td>
-          {% if a.acknowledged_at %}<span class="tag ACTIVE">Received</span>
-          {% else %}
-          <form method="post" action="{{ url_for('acknowledge_alert', alert_id=a.alert_id) }}">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Mark received</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
+{{ page_head("Alerts for " ~ user.hospital_name, "Injured people on their way to your hospital. Names are hidden; open an alert for ages and severity.", "Emergency department", "bell") }}
+
+{% set open = alerts|rejectattr("acknowledged_at")|list %}
+<div class="kpis stagger">
+  <div class="kpi {% if open %}accent{% endif %}"><span class="icon-bubble">{{ icon("bell") }}</span><div><div class="label">Waiting to be received</div><div class="value">{{ open|length }}</div><div class="foot">{{ "Act on these first" if open else "All caught up" }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble amber">{{ icon("users") }}</span><div><div class="label">Injured still on the way</div><div class="value">{{ open|sum(attribute="injured_count") }}</div></div></div>
+  <div class="kpi"><span class="icon-bubble slate">{{ icon("inbox") }}</span><div><div class="label">Alerts shown</div><div class="value">{{ alerts|length }}</div><div class="foot">The 30 most recent</div></div></div>
+</div>
+
+<section class="card reveal">
+  <div class="card-head">
+    <div><h2>Incoming alerts</h2><div class="sub">Mark an alert received when the team is ready</div></div>
+    {% if alerts %}
+    <div class="tools" data-table-filter="alerts-table">
+      <div class="chips" role="group" aria-label="Filter alerts">
+        <button type="button" class="chip active" data-status="ALL" aria-pressed="true">All <span class="n">{{ alerts|length }}</span></button>
+        <button type="button" class="chip" data-status="OPEN" aria-pressed="false">Waiting <span class="n">{{ open|length }}</span></button>
+        <button type="button" class="chip" data-status="DONE" aria-pressed="false">Received</button>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  <div class="card-body flush">
+    {% if alerts %}
+    <div class="table-wrap">
+      <table class="responsive" id="alerts-table">
+        <thead><tr><th>Accident</th><th>Sent</th><th>Where</th><th class="num">Injured</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for a in alerts %}
+          <tr data-row data-status="{{ 'DONE' if a.acknowledged_at else 'OPEN' }}">
+            <td class="primary" data-label="Accident">
+              <a class="row-link" href="{{ url_for('accident_detail', accident_id=a.accident_id) }}">#{{ a.accident_id }} {{ icon("arrow-right") }}</a>
+              <div class="cell-sub">{{ a.main_cause.replace('_', ' ').title() }}</div>
+            </td>
+            <td data-label="Sent" class="nowrap">{{ a.sent_at.strftime('%d %b, %H:%M') }}</td>
+            <td data-label="Where">{{ a.place }}</td>
+            <td data-label="Injured" class="num"><strong style="font-size:17px">{{ a.injured_count }}</strong></td>
+            <td data-label="Status">
+              {% if a.acknowledged_at %}<span class="badge ACTIVE">Received</span>
+              {% else %}
+              <form method="post" action="{{ url_for('acknowledge_alert', alert_id=a.alert_id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <span class="badge REPORTED pulse" style="margin-right:6px">Waiting</span>
+                <button class="btn btn-ok btn-sm" type="submit">{{ icon("check") }} Mark received</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+          <tr class="no-match is-hidden"><td colspan="5">Nothing in this list.</td></tr>
+        </tbody>
+      </table>
+    </div>
     {% else %}
-      <tr><td colspan="5" class="hint">No alerts yet.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+    <div class="empty">
+      <span class="icon-bubble green">{{ icon("check-circle", "i-xl") }}</span>
+      <h3>No alerts yet</h3>
+      <p>When a reporter sends an injured person to your hospital, the alert appears here.</p>
+    </div>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}
