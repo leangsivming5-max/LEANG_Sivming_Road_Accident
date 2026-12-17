@@ -835,7 +835,13 @@ def latest_reports():
         "SELECT a.accident_id, a.occurred_at, p.name || ' - ' || d.name, a.main_cause, a.status, "
         "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id), "
         "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id AND v.severity = 'FATAL'), "
-        "a.is_quick_report, a.people_hurt "
+        "a.is_quick_report, a.people_hurt, "
+        # Hospital side, separate from the police status: alerts sent and how many hospitals received them
+        "(SELECT count(*) FROM hospital_alerts ha WHERE ha.accident_id = a.accident_id), "
+        "(SELECT count(*) FROM hospital_alerts ha WHERE ha.accident_id = a.accident_id "
+        " AND ha.acknowledged_at IS NOT NULL), "
+        "(SELECT string_agg(h.name, ', ' ORDER BY h.name) FROM hospital_alerts ha "
+        " JOIN hospitals h USING (hospital_id) WHERE ha.accident_id = a.accident_id) "
         "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
         "WHERE (NOT CAST(:mine AS BOOLEAN) OR a.reported_by_user_id = :uid) "
         "ORDER BY a.accident_id DESC LIMIT 20",
@@ -884,6 +890,16 @@ def accident_detail(accident_id):
         "ORDER BY v.victim_id",
         id=accident_id,
     )
+    alerts = rows_as_dicts(
+        con,
+        "SELECT h.name AS hospital, ha.hospital_id, ha.injured_count, ha.sent_at, ha.acknowledged_at "
+        "FROM hospital_alerts ha JOIN hospitals h USING (hospital_id) WHERE ha.accident_id = :id ORDER BY h.name",
+        id=accident_id,
+    )
+    for alert in alerts:
+        alert["sent_at"] = alert["sent_at"].astimezone(ICT)
+        if alert["acknowledged_at"]:
+            alert["acknowledged_at"] = alert["acknowledged_at"].astimezone(ICT)
     full_view = role in ("POLICE", "ADMIN")
     if not full_view:
         # Hospitals and reporters never see plates or the reporter's phone; names are masked.
@@ -896,6 +912,7 @@ def accident_detail(accident_id):
             v["full_name"] = mask_name(v["full_name"])
         if role == "HOSPITAL":
             victims = [v for v in victims if v["hospital_id"] == g.user["hospital_id"]]
+            alerts = [x for x in alerts if x["hospital_id"] == g.user["hospital_id"]]
     accident["occurred_at"] = accident["occurred_at"].astimezone(ICT)
     return render_template(
         "accident.html",
@@ -904,6 +921,7 @@ def accident_detail(accident_id):
         victims=victims,
         full_view=full_view,
         people_hurt=PEOPLE_HURT,
+        alerts=alerts,
         next_status=STATUS_ACTIONS.get(accident["status"], {}) if role in CAN_SEE_ALL_REPORTS else {},
     )
 

@@ -35,20 +35,25 @@
     {% if rows %}
     <div class="table-wrap">
       <table class="responsive" id="reports-table">
-        <thead><tr><th>Report</th><th>When</th><th>Where</th><th>Cause</th><th>Status</th><th class="num">Victims</th><th class="num">Deaths</th></tr></thead>
+        <thead><tr><th>Report</th><th>When</th><th>Where</th><th>Cause</th><th>Police status</th><th>Hospital</th><th class="num">Victims</th><th class="num">Deaths</th></tr></thead>
         <tbody>
-        {% for id, occurred, place, cause, status, victims, deaths, quick, hurt in rows %}
+        {% for id, occurred, place, cause, status, victims, deaths, quick, hurt, n_alerts, n_received, hospitals in rows %}
           <tr data-row data-status="{{ status }}">
             <td class="primary" data-label="Report"><a class="row-link" href="{{ url_for('accident_detail', accident_id=id) }}">#{{ id }} {{ icon("arrow-right") }}</a></td>
             <td data-label="When" class="nowrap"><div>{{ occurred.strftime('%d %b %Y') }}<div class="cell-sub">{{ occurred.strftime('%H:%M') }}</div></div></td>
             <td data-label="Where">{{ place }}{% if quick %} <span class="badge REPORTED plain" title="Sent without an account: not verified yet">Quick{% if hurt in ('INJURED', 'DEAD') %} · hurt{% endif %}</span>{% endif %}</td>
             <td data-label="Cause">{{ cause.replace('_', ' ').title() }}</td>
-            <td data-label="Status"><span class="badge {{ status }}">{{ status.title() }}</span></td>
+            <td data-label="Police status"><span class="badge {{ status }}">{{ status.title() }}</span></td>
+            <td data-label="Hospital">
+              {% if not n_alerts %}<span class="muted" title="No injured person was sent to a hospital">-</span>
+              {% elif n_received == n_alerts %}<span class="badge ok" title="{{ hospitals }}">{{ icon("check") }} Received</span><div class="cell-sub">{{ hospitals }}</div>
+              {% else %}<span class="badge warn pulse" title="{{ hospitals }}">Waiting{% if n_alerts > 1 %} {{ n_received }}/{{ n_alerts }}{% endif %}</span><div class="cell-sub">{{ hospitals }}</div>{% endif %}
+            </td>
             <td data-label="Victims" class="num">{{ victims }}</td>
             <td data-label="Deaths" class="num">{% if deaths %}<span class="badge FATAL plain">{{ deaths }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>
           </tr>
         {% endfor %}
-          <tr class="no-match is-hidden"><td colspan="7">No report matches your search.</td></tr>
+          <tr class="no-match is-hidden"><td colspan="8">No report matches your search.</td></tr>
         </tbody>
       </table>
     </div>

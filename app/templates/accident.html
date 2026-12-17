@@ -55,6 +55,27 @@
   </div>
 </section>
 
+<section class="card reveal">
+  <div class="card-head"><span class="icon-bubble {{ 'green' if alerts and not alerts|selectattr('acknowledged_at', 'none')|list else 'amber' if alerts else 'slate' }}">{{ icon("hospital") }}</span>
+    <div><h2>Hospital</h2><div class="sub">Set by hospital staff on their Alerts page, separate from the police status</div></div></div>
+  <div class="card-body">
+    {% if alerts %}
+    <ul class="alert-list">
+      {% for x in alerts %}
+      <li><span class="icon-bubble {{ 'green' if x.acknowledged_at else 'amber' }}">{{ icon("check" if x.acknowledged_at else "bell") }}</span>
+        <div><div class="cell-title">{{ x.hospital }}</div>
+          <div class="cell-sub">{{ x.injured_count }} injured · alert sent {{ x.sent_at.strftime('%d %b, %H:%M') }}</div></div>
+        {% if x.acknowledged_at %}<span class="badge ok">Received {{ x.acknowledged_at.strftime('%d %b, %H:%M') }}</span>
+        {% else %}<span class="badge warn pulse">Waiting</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No injured person was sent to a hospital in this report.</p>
+    {% endif %}
+  </div>
+</section>
+
 <div class="grid-2">
   <section class="card reveal">
     <div class="card-head"><span class="icon-bubble blue">{{ icon("car") }}</span><div><h2>Vehicles</h2><div class="sub">{{ vehicles|length }} involved</div></div></div>
