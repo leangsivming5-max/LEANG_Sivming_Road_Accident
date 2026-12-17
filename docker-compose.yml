@@ -18,6 +18,7 @@ services:
       # Runs once, only when the data volume is empty.
       - ./database/01_oltp_schema.sql:/docker-entrypoint-initdb.d/01_oltp_schema.sql:ro
       - ./database/03_users_and_roles.sql:/docker-entrypoint-initdb.d/03_users_and_roles.sql:ro
+      - ./database/04_quick_reports.sql:/docker-entrypoint-initdb.d/04_quick_reports.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U road_app -d road_oltp"]
       interval: 5s

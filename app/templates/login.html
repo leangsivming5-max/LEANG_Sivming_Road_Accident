@@ -7,6 +7,10 @@
   <h1>Welcome back</h1>
   <p class="lead">Sign in to report accidents, follow alerts and see road safety data.</p>
 
+  <a class="btn btn-primary btn-lg btn-block" href="{{ url_for('quick_report') }}">{{ icon("send") }} Report an accident now</a>
+  <p class="auth-switch" style="margin-top:8px">No account needed. Just your phone number and the place.</p>
+  <div class="divider">Police, hospital and staff sign in</div>
+
   {% if error %}<div class="alert alert-error" role="alert">{{ icon("alert") }}<div>{{ error }}</div></div>{% endif %}
 
   <form method="post">

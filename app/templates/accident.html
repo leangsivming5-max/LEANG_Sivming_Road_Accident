@@ -13,6 +13,12 @@
 <div class="privacy masked">{{ icon("shield", "i-lg") }}<div><b>Protected view.</b> Names are masked, plates and GPS are hidden for your role.</div></div>
 {% endif %}
 
+{% if a.is_quick_report %}
+<div class="alert alert-warn" role="note">{{ icon("alert") }}<div><b>Quick report from a guest (no account), not verified yet.</b>
+  Anyone hurt: <b>{{ people_hurt.get(a.people_hurt, "Not said") }}</b>.
+  {% if full_view %}Call the reporter to confirm the details and record the vehicles and victims.{% endif %}</div></div>
+{% endif %}
+
 {% set fatal = victims|selectattr("severity", "equalto", "FATAL")|list|length %}
 {% set serious = victims|selectattr("severity", "equalto", "SERIOUS")|list|length %}
 <div class="kpis stagger">
@@ -32,6 +38,8 @@
       <div class="fact">{{ icon("activity") }}<div><div class="k">Cause</div><div class="v">{{ a.main_cause.replace('_', ' ').title() }}</div></div></div>
       <div class="fact">{{ icon("cloud") }}<div><div class="k">Conditions</div><div class="v">{{ a.weather.title() }}, {{ a.light_condition.title() }}</div></div></div>
       <div class="fact">{{ icon("phone") }}<div><div class="k">Reported by</div><div class="v">{{ a.reporter_type.title() }} · <span class="{{ '' if full_view else 'masked-text' }}">{{ a.reporter_phone }}</span></div></div></div>
+      {% if a.location_note %}<div class="fact">{{ icon("pin") }}<div><div class="k">Place described</div><div class="v">{{ a.location_note }}</div></div></div>{% endif %}
+      {% if a.quick_note %}<div class="fact">{{ icon("info") }}<div><div class="k">What happened</div><div class="v">{{ a.quick_note }}</div></div></div>{% endif %}
       {% if full_view and a.latitude %}<div class="fact">{{ icon("crosshair") }}<div><div class="k">GPS</div><div class="v mono">{{ a.latitude }}, {{ a.longitude }}</div></div></div>{% endif %}
     </div>
   </div>

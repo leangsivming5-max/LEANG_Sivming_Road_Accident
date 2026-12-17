@@ -24,7 +24,8 @@ DE_Road_Accident/
 ├── database/
 │   ├── 01_oltp_schema.sql       Operational tables + reference data (provinces, roads, hospitals)
 │   ├── 02_warehouse_schema.sql  Star schema: dimensions, facts, views, etl_audit
-│   └── 03_users_and_roles.sql   User accounts, roles and sign-in audit log
+│   ├── 03_users_and_roles.sql   User accounts, roles and sign-in audit log
+│   └── 04_quick_reports.sql     Columns for quick reports sent without an account
 ├── scripts/
 │   └── generate_fake_data.py    Writes data/seed_data.sql with fake accidents
 ├── etl/
@@ -72,7 +73,13 @@ docker compose up -d
 docker compose ps        # wait until road-postgres shows "healthy"
 ```
 
-On the first start, Docker creates the `road_oltp` database and runs `01_oltp_schema.sql` and `03_users_and_roles.sql` automatically.
+On the first start, Docker creates the `road_oltp` database and runs `01_oltp_schema.sql`, `03_users_and_roles.sql` and `04_quick_reports.sql` automatically.
+
+Already have the database from before? Add the quick report columns once (safe to run again):
+
+```powershell
+Get-Content database/04_quick_reports.sql -Raw | docker exec -i road-postgres psql -U road_app -d road_oltp -v ON_ERROR_STOP=1 -q
+```
 
 ### 3. Create the warehouse database
 
@@ -126,6 +133,18 @@ Open **http://localhost:5000** and sign in as the admin.
 ---
 
 ## Using the app
+
+### Quick report (no account)
+
+Citizens in a hurry do not need to register. On the sign-in page they click **Report an accident now**
+(`/quick-report`) and give:
+
+- **Required:** phone number, district, and the place (GPS button, or a landmark), and whether anyone is hurt.
+- **Optional:** name, time (empty = now), cause, weather, short description.
+
+The report is saved with status `REPORTED` and marked **Quick** in the police list, so police can call the
+reporter back and check it. To stop floods of fake reports, one device can send at most 3 quick reports
+in 10 minutes. Citizens who want to follow their own reports can still register.
 
 ### Accounts
 

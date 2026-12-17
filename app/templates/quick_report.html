@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% set auth_layout = true %}
+{% block title %}Quick report{% endblock %}
+{% block content %}
+<div class="auth-card wide">
+  <h1>Report an accident</h1>
+  <p class="lead">No account needed. Give your phone number and where it happened; police check every report.</p>
+
+  <div class="alert alert-warn" role="note">{{ icon("phone") }}<div>Someone badly hurt? Call <b>119</b> (ambulance) or <b>117</b> (police) first.</div></div>
+
+  {% if errors %}
+  <div class="alert alert-error" role="alert">{{ icon("alert") }}
+    <div><strong>Please fix this before sending:</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  </div>
+  {% endif %}
+
+  <form method="post" data-report-form>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="stack-20">
+      <label class="field">
+        <span>Your phone number</span>
+        <span class="control">{{ icon("phone") }}<input type="tel" name="phone" value="{{ form.get('phone', '') }}" autocomplete="tel" inputmode="tel" placeholder="012 345 678" required></span>
+      </label>
+      <label class="field">
+        <span>Your name <span class="opt">(optional)</span></span>
+        <span class="control">{{ icon("user") }}<input name="reporter_name" value="{{ form.get('reporter_name', '') }}" autocomplete="name" maxlength="150"></span>
+      </label>
+
+      <div class="divider">Where</div>
+      <label class="field">
+        <span>District</span>
+        <span class="control">{{ icon("pin") }}
+          <select name="district_id" required>
+            <option value="">Choose the district</option>
+            {% for id, name in districts %}<option value="{{ id }}" {% if form.get('district_id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </span>
+      </label>
+      <button type="button" class="btn btn-block" data-gps>{{ icon("crosshair") }} Use my location (GPS)</button>
+      <div class="form-grid">
+        <label class="field">
+          <span>Latitude</span>
+          <span class="control">{{ icon("crosshair") }}<input name="latitude" value="{{ form.get('latitude', '') }}" inputmode="decimal" placeholder="11.5564"></span>
+        </label>
+        <label class="field">
+          <span>Longitude</span>
+          <span class="control">{{ icon("crosshair") }}<input name="longitude" value="{{ form.get('longitude', '') }}" inputmode="decimal" placeholder="104.9282"></span>
+        </label>
+      </div>
+      <label class="field">
+        <span>Or describe the place <span class="opt">(if no GPS)</span></span>
+        <span class="control">{{ icon("route") }}<input name="location_note" value="{{ form.get('location_note', '') }}" maxlength="200" placeholder="Near Olympic Market, Street 199"></span>
+      </label>
+
+      <div class="divider">What happened</div>
+      <label class="field">
+        <span>Is anyone hurt?</span>
+        <span class="control">{{ icon("hospital") }}
+          <select name="people_hurt" required>
+            <option value="">Choose one</option>
+            {% for value, label in people_hurt.items() %}<option value="{{ value }}" {% if form.get('people_hurt') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </span>
+      </label>
+      <label class="field">
+        <span>When <span class="opt">(empty = now)</span></span>
+        <span class="control">{{ icon("calendar") }}<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}"></span>
+      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span>Main cause <span class="opt">(optional)</span></span>
+          <select name="main_cause">
+            <option value="">Not sure</option>
+            {% for c in causes %}<option value="{{ c }}" {% if form.get('main_cause') == c %}selected{% endif %}>{{ c.replace('_', ' ').title() }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span>Weather</span>
+          <select name="weather">
+            {% for w in weather %}<option value="{{ w }}" {% if form.get('weather') == w %}selected{% endif %}>{{ w.title() }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span>Short description <span class="opt">(optional)</span></span>
+        <textarea name="quick_note" rows="3" maxlength="500" placeholder="A motorbike and a car, two people on the ground">{{ form.get('quick_note', '') }}</textarea>
+      </label>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary btn-lg btn-block" type="submit">{{ icon("send") }} Send report</button>
+    </div>
+  </form>
+
+  <p class="auth-switch"><a href="{{ url_for('login') }}">{{ icon("log-in") }} Police, hospital or staff? Sign in</a></p>
+</div>
+{% endblock %}

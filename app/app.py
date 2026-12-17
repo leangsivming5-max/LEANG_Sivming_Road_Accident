@@ -1,6 +1,7 @@
 """Road Accident Reporting: web app with accounts, roles and masking.
 
 Roles and what they can do:
+    (guest)     quick report without an account at /quick-report (phone + location required)
     REPORTER    submit reports, see their own reports
     POLICE      submit reports, see every report with full details
     HOSPITAL    see alerts for their own hospital, victims without names
@@ -14,6 +15,7 @@ Then open http://localhost:5000
 """
 
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -66,6 +68,16 @@ ORG_CODE_KEYS = {
     "JOURNALIST": "ORG_CODE_JOURNALIST",
     "ANALYST": "ORG_CODE_ANALYST",
 }
+# Quick report: no account needed, but a phone number and the location are required.
+PEOPLE_HURT = {
+    "INJURED": "Yes, someone is injured",
+    "DEAD": "Yes, someone may have died",
+    "NO": "No one is hurt",
+    "UNKNOWN": "I don't know",
+}
+QUICK_LIMIT = 3  # quick reports per IP address ...
+QUICK_WINDOW_MINUTES = 10  # ... in this many minutes (stops floods of fake reports)
+
 CAN_REPORT = {"REPORTER", "POLICE", "ADMIN"}
 CAN_SEE_ALL_REPORTS = {"POLICE", "ADMIN"}
 CAN_SEE_STATS = {"JOURNALIST", "ANALYST", "POLICE", "ADMIN"}
@@ -579,15 +591,69 @@ def parse_report(form, valid):
     return report, errors
 
 
+def parse_quick_report(form, valid):
+    """Check the short form used without an account. Returns (report, errors).
+    Phone and location (district + GPS or a landmark) are required; the rest is optional."""
+    errors = []
+    report = {"road_id": None, "vehicles": [], "victims": []}
+
+    phone = re.sub(r"[\s\-().]", "", form.get("phone", ""))
+    if not re.fullmatch(r"\+?\d{8,15}", phone):
+        errors.append("Enter your phone number (8 to 15 digits) so police can call you back.")
+    report["phone"] = phone
+    report["reporter_name"] = form.get("reporter_name", "").strip()[:150] or "Guest reporter"
+
+    report["district_id"] = to_int(form.get("district_id"))
+    if report["district_id"] not in valid["districts"]:
+        errors.append("Choose the district where the accident happened.")
+    report["latitude"] = to_float(form.get("latitude")) if form.get("latitude") else None
+    report["longitude"] = to_float(form.get("longitude")) if form.get("longitude") else None
+    if (report["latitude"] is None) != (report["longitude"] is None):
+        errors.append("Give both latitude and longitude, or use the button.")
+    if report["latitude"] is not None and not 9 <= report["latitude"] <= 15:
+        errors.append("Latitude must be between 9 and 15 (Cambodia).")
+    if report["longitude"] is not None and not 102 <= report["longitude"] <= 108:
+        errors.append("Longitude must be between 102 and 108 (Cambodia).")
+    report["location_note"] = form.get("location_note", "").strip()[:200] or None
+    if report["latitude"] is None and not report["location_note"]:
+        errors.append("Share your GPS location or describe the place (a landmark, street or village).")
+
+    if form.get("occurred_at"):
+        try:
+            occurred = datetime.strptime(form["occurred_at"], "%Y-%m-%dT%H:%M").replace(tzinfo=ICT)
+            if occurred > datetime.now(ICT) + timedelta(minutes=5):
+                errors.append("The accident time cannot be in the future.")
+            report["occurred_at"] = occurred
+        except ValueError:
+            errors.append("The accident time is not valid.")
+    else:
+        report["occurred_at"] = datetime.now(ICT)  # in a hurry: it is happening now
+
+    report["people_hurt"] = form.get("people_hurt", "")
+    if report["people_hurt"] not in PEOPLE_HURT:
+        errors.append("Tell us if anyone is hurt.")
+    report["main_cause"] = form.get("main_cause") or "OTHER"
+    if report["main_cause"] not in CAUSES:
+        errors.append("Choose the main cause from the list.")
+    report["weather"] = form.get("weather") or "CLEAR"
+    if report["weather"] not in WEATHER:
+        errors.append("Choose the weather from the list.")
+    report["quick_note"] = form.get("quick_note", "").strip()[:500] or None
+    return report, errors
+
+
 def save_report(con, report, user):
-    """Insert the report in one transaction. Returns (accident_id, alerts)."""
+    """Insert the report in one transaction. Returns (accident_id, alerts).
+    user is the signed-in account, or a guest dict (user_id None) for a quick report."""
     con.run("START TRANSACTION")
     try:
         reporter_type = user["reporter_type"] or ("POLICE" if user["role"] in ("POLICE", "ADMIN") else "CITIZEN")
         found = con.run(
-            "SELECT reporter_id FROM reporters WHERE phone = :phone AND reporter_type = :type LIMIT 1",
+            "SELECT reporter_id FROM reporters WHERE phone = :phone AND reporter_type = :type AND full_name = :name "
+            "LIMIT 1",
             phone=user["phone"],
             type=reporter_type,
+            name=user["full_name"],
         )
         if found:
             reporter_id = found[0][0]
@@ -616,6 +682,15 @@ def save_report(con, report, user):
             reporter=reporter_id,
             uid=user["user_id"],
         )[0][0]
+        if report.get("is_quick"):
+            con.run(
+                "UPDATE accidents SET is_quick_report = TRUE, people_hurt = :hurt, location_note = :place, "
+                "quick_note = :note WHERE accident_id = :a",
+                hurt=report["people_hurt"],
+                place=report["location_note"],
+                note=report["quick_note"],
+                a=accident_id,
+            )
 
         vehicle_ids = {}
         for vehicle in report["vehicles"]:
@@ -684,6 +759,62 @@ def submit_report():
     return render_template("success.html", accident_id=accident_id, alerts=alerts, report=report)
 
 
+def quick_options():
+    con = db()
+    return dict(
+        districts=con.run(
+            "SELECT d.district_id, p.name || ' - ' || d.name FROM districts d "
+            "JOIN provinces p USING (province_id) ORDER BY p.name, d.name"
+        ),
+        causes=CAUSES,
+        weather=WEATHER,
+        people_hurt=PEOPLE_HURT,
+    )
+
+
+@app.route("/quick-report", methods=["GET", "POST"])
+def quick_report():
+    """Report without an account (citizens in a hurry). Phone and location are required."""
+    options = quick_options()
+    if request.method == "GET":
+        return render_template("quick_report.html", form={}, errors=[], **options)
+
+    ip = request.remote_addr
+    recent = db().run(
+        "SELECT count(*) FROM auth_audit WHERE event_type = 'QUICK_REPORT' AND ip_address = :ip "
+        "AND created_at > NOW() - make_interval(mins => :m)",
+        ip=ip,
+        m=QUICK_WINDOW_MINUTES,
+    )[0][0]
+    if recent >= QUICK_LIMIT:
+        errors = [
+            f"Too many quick reports from this device. Wait {QUICK_WINDOW_MINUTES} minutes, "
+            "or call 117 (police) / 119 (ambulance)."
+        ]
+        return render_template("quick_report.html", form=request.form, errors=errors, **options), 429
+
+    report, errors = parse_quick_report(request.form, {"districts": {row[0] for row in options["districts"]}})
+    if errors:
+        return render_template("quick_report.html", form=request.form, errors=errors, **options), 400
+    report["is_quick"] = True
+    guest = {
+        "user_id": None,
+        "role": "GUEST",
+        "reporter_type": "CITIZEN",
+        "full_name": report["reporter_name"],
+        "phone": report["phone"],
+    }
+    accident_id, _alerts = save_report(db(), report, guest)
+    audit("(guest)", "QUICK_REPORT", f"accident {accident_id}")
+    return render_template(
+        "message.html",
+        title=f"Report #{accident_id} sent",
+        text="Thank you. Police will check it and may call you back. "
+        "If someone is badly hurt, also call 119 (ambulance) or 117 (police).",
+        kind="ok",
+    )
+
+
 @app.get("/reports")
 @login_required(*CAN_REPORT)
 def latest_reports():
@@ -691,7 +822,8 @@ def latest_reports():
     rows = db().run(
         "SELECT a.accident_id, a.occurred_at, p.name || ' - ' || d.name, a.main_cause, a.status, "
         "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id), "
-        "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id AND v.severity = 'FATAL') "
+        "(SELECT count(*) FROM victims v WHERE v.accident_id = a.accident_id AND v.severity = 'FATAL'), "
+        "a.is_quick_report, a.people_hurt "
         "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
         "WHERE (NOT CAST(:mine AS BOOLEAN) OR a.reported_by_user_id = :uid) "
         "ORDER BY a.accident_id DESC LIMIT 20",
@@ -711,7 +843,8 @@ def accident_detail(accident_id):
     found = rows_as_dicts(
         con,
         "SELECT a.accident_id, a.occurred_at, a.main_cause, a.weather, a.light_condition, a.status, "
-        "a.latitude, a.longitude, a.reported_by_user_id, p.name || ' - ' || d.name AS place, r.road_code, "
+        "a.latitude, a.longitude, a.reported_by_user_id, a.is_quick_report, a.people_hurt, a.location_note, "
+        "a.quick_note, p.name || ' - ' || d.name AS place, r.road_code, "
         "rep.full_name AS reporter_name, rep.phone AS reporter_phone, rep.reporter_type "
         "FROM accidents a JOIN districts d USING (district_id) JOIN provinces p USING (province_id) "
         "LEFT JOIN roads r USING (road_id) JOIN reporters rep USING (reporter_id) WHERE a.accident_id = :id",
@@ -744,6 +877,7 @@ def accident_detail(accident_id):
         # Hospitals and reporters never see plates or the reporter's phone; names are masked.
         accident["reporter_phone"] = mask_phone(accident["reporter_phone"])
         accident["latitude"] = accident["longitude"] = None
+        accident["location_note"] = accident["quick_note"] = None  # free text may name people
         for v in vehicles:
             v["plate_number"] = "hidden" if v["plate_number"] else None
         for v in victims:
@@ -751,7 +885,9 @@ def accident_detail(accident_id):
         if role == "HOSPITAL":
             victims = [v for v in victims if v["hospital_id"] == g.user["hospital_id"]]
     accident["occurred_at"] = accident["occurred_at"].astimezone(ICT)
-    return render_template("accident.html", a=accident, vehicles=vehicles, victims=victims, full_view=full_view)
+    return render_template(
+        "accident.html", a=accident, vehicles=vehicles, victims=victims, full_view=full_view, people_hurt=PEOPLE_HURT
+    )
 
 
 # ---------- Hospital ----------

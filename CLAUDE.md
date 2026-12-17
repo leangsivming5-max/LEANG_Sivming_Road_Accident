@@ -96,7 +96,8 @@ DE_Road_Accident/
 ├─ database/
 │  ├─ 01_oltp_schema.sql        # OLTP tables + reference data (5 provinces, 12 districts, 7 roads, 6 hospitals)
 │  ├─ 02_warehouse_schema.sql   # star schema in road_dw + views v_accidents, v_victims
-│  └─ 03_users_and_roles.sql    # app_users, auth_audit, accidents.reported_by_user_id
+│  ├─ 03_users_and_roles.sql    # app_users, auth_audit, accidents.reported_by_user_id
+│  └─ 04_quick_reports.sql      # accidents.is_quick_report, people_hurt, location_note, quick_note
 ├─ etl/run_etl.py          # road_oltp -> road_dw, full reload of facts in one transaction
 ├─ scripts/generate_fake_data.py  # fake history -> data/seed_data.sql (seed 42)
 ├─ data/                   # NOT in Git (generated)
@@ -161,6 +162,7 @@ git add . ; git commit -m "..." ; git push
 | App-user password rule: **only 2 rules: 8+ characters and at least one number** (common-password list, username check and max length removed on 2026-12-12); lock 15 min after 5 failures; scrypt hashing | Student's choice, made explicitly. Risk explained once: weak passwords like `password1` are now accepted; the lockout is the remaining protection. Do not re-add the blocklist unless the student asks. |
 | **Self sign-up + admin approval** | Nobody can make themselves Police or Hospital and see victims' names. |
 | **Organization join codes** (added 2026-12-16): police, ambulance, hospital, journalist, analyst must type their org's code on Register; citizens need none. Codes in `.env` as `ORG_CODE_POLICE/AMBULANCE/HOSPITAL/JOURNALIST/ANALYST` (single-quoted); empty = registration closed for that role. Each person still has a personal password; admin approval still required | Student's choice; chosen over one shared sign-in password per role, which would break per-person audit. Wrong codes logged as `REGISTER_BAD_CODE`. One hospital code for all hospitals. |
+| **Quick report without an account** (added 2026-12-17): `/quick-report`, linked from the sign-in page. Required: phone (8-15 digits), district, GPS *or* a landmark, "is anyone hurt?". Optional: name, time (empty = now), cause (default OTHER), weather, note. Saved as CITIZEN reporter, `reported_by_user_id` NULL, `is_quick_report` TRUE, shown as "Quick" to police. Limit 3 per IP per 10 min (counted in `auth_audit` QUICK_REPORT). Landmark and note hidden from masked views | Student's choice: citizens in a hurry will not sign in. Phone lets police call back and verify; the rate limit and phone are the protection against fake reports. Citizen registration stays optional (to see own reports) |
 | Roles: REPORTER, POLICE, HOSPITAL, JOURNALIST, ANALYST, ADMIN | Each receiver of accident data needs a different view (governance + least privilege). |
 | Masking: hospital and reporter see `S** D***`, plates hidden, reporter phone `******678`, no GPS; police/admin see everything; journalist/analyst only aggregates from `road_dw` | Matches the lecture on role-based access, masking and aggregation. |
 | CSRF token on every POST (constant-time compare); same login error and same timing for unknown user and wrong password (dummy hash check); password change signs out other sessions (password stamp in session); `?next=` only to local paths; `auth_audit` log | Basic web security and audit trail. |
