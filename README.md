@@ -172,8 +172,10 @@ After 5 wrong passwords the account is locked for 15 minutes. The admin can unlo
 
 1. A reporter or police officer submits **New report**: time, district, cause, vehicles and victims.
 2. Each hospital that receives injured people gets an alert on its **Alerts** page.
-3. Run `python etl\run_etl.py` to refresh the warehouse.
-4. **Statistics** shows accidents and deaths by province, cause, time of day and helmet use.
+3. Police or admin open the report and set its status: **Confirm** (checked, it is real), **Close**
+   (case finished, or fake/duplicate) or **Reopen** a closed report. Each change is logged in `auth_audit` (`REPORT_STATUS`).
+4. Run `python etl\run_etl.py` to refresh the warehouse.
+5. **Statistics** shows accidents and deaths by province, cause, time of day and helmet use.
 
 ---
 

@@ -37,19 +37,14 @@
           </select>
         </span>
       </label>
-      <button type="button" class="btn btn-block" data-gps>{{ icon("crosshair") }} Use my location (GPS)</button>
-      <div class="form-grid">
-        <label class="field">
-          <span>Latitude</span>
-          <span class="control">{{ icon("crosshair") }}<input name="latitude" value="{{ form.get('latitude', '') }}" inputmode="decimal" placeholder="11.5564"></span>
-        </label>
-        <label class="field">
-          <span>Longitude</span>
-          <span class="control">{{ icon("crosshair") }}<input name="longitude" value="{{ form.get('longitude', '') }}" inputmode="decimal" placeholder="104.9282"></span>
-        </label>
+      <div class="field js-only">
+        <button type="button" class="btn btn-block" data-gps>{{ icon("crosshair") }} Use my location (GPS)</button>
+        <input type="hidden" name="latitude" value="{{ form.get('latitude', '') }}">
+        <input type="hidden" name="longitude" value="{{ form.get('longitude', '') }}">
+        <span class="field-hint gps-status {% if form.get('latitude') %}ok{% endif %}" data-gps-status aria-live="polite">{% if form.get('latitude') %}{{ icon("check-circle") }} Location captured{% else %}Tap the button and allow location access.{% endif %}</span>
       </div>
       <label class="field">
-        <span>Or describe the place <span class="opt">(if no GPS)</span></span>
+        <span>Or describe the place <span class="opt">(if GPS does not work)</span></span>
         <span class="control">{{ icon("route") }}<input name="location_note" value="{{ form.get('location_note', '') }}" maxlength="200" placeholder="Near Olympic Market, Street 199"></span>
       </label>
 
@@ -63,10 +58,15 @@
           </select>
         </span>
       </label>
-      <label class="field">
-        <span>When <span class="opt">(empty = now)</span></span>
-        <span class="control">{{ icon("calendar") }}<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}"></span>
-      </label>
+      {% set earlier = form.get('when_mode') == 'earlier' %}
+      <div class="field" data-when>
+        <span class="field-label" id="when-label">When did it happen?</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="when-label">
+          <label><input type="radio" name="when_mode" value="now" {% if not earlier %}checked{% endif %}><span>{{ icon("clock") }} Right now</span></label>
+          <label><input type="radio" name="when_mode" value="earlier" {% if earlier %}checked{% endif %}><span>{{ icon("calendar") }} Earlier</span></label>
+        </div>
+        <span class="control" data-when-time>{{ icon("calendar") }}<input type="datetime-local" name="occurred_at" value="{{ form.get('occurred_at', '') }}" aria-label="Date and time of the accident"></span>
+      </div>
       <div class="form-grid">
         <label class="field">
           <span>Main cause <span class="opt">(optional)</span></span>
@@ -76,8 +76,9 @@
           </select>
         </label>
         <label class="field">
-          <span>Weather</span>
+          <span>Weather <span class="opt">(optional)</span></span>
           <select name="weather">
+            <option value="">Not sure</option>
             {% for w in weather %}<option value="{{ w }}" {% if form.get('weather') == w %}selected{% endif %}>{{ w.title() }}</option>{% endfor %}
           </select>
         </label>

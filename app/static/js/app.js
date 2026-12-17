@@ -259,21 +259,60 @@
 
     // Fill GPS from the device.
     const gpsBtn = $("[data-gps]");
+    const gpsStatus = $("[data-gps-status]");
+    const setStatus = (text, kind) => {
+      if (!gpsStatus) return;
+      gpsStatus.textContent = text;
+      gpsStatus.classList.toggle("ok", kind === "ok");
+      gpsStatus.classList.toggle("bad", kind === "bad");
+    };
+    const placeNote = $("input[name=location_note]");
     if (gpsBtn && "geolocation" in navigator) {
       gpsBtn.addEventListener("click", () => {
         gpsBtn.classList.add("is-loading");
+        setStatus("Finding your location...");
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             $("input[name=latitude]").value = pos.coords.latitude.toFixed(5);
             $("input[name=longitude]").value = pos.coords.longitude.toFixed(5);
             gpsBtn.classList.remove("is-loading");
+            setStatus("✓ Location captured (accurate to about " + Math.round(pos.coords.accuracy) + " m)", "ok");
           },
-          () => { gpsBtn.classList.remove("is-loading"); gpsBtn.textContent = "Location not available"; },
+          () => {
+            gpsBtn.classList.remove("is-loading");
+            $("input[name=latitude]").value = "";
+            $("input[name=longitude]").value = "";
+            setStatus("Location not available. Please describe the place below.", "bad");
+            if (placeNote) placeNote.focus();
+          },
           { enableHighAccuracy: true, timeout: 10000 }
         );
       });
     } else if (gpsBtn) {
       gpsBtn.classList.add("is-hidden");
+      setStatus("GPS is not available on this device. Please describe the place below.");
+    }
+
+    // Quick report: "Right now" (default) or "Earlier" with a date and time.
+    const whenBox = $("[data-when]", reportForm);
+    if (whenBox) {
+      const timeBox = $("[data-when-time]", whenBox);
+      const timeInput = $("input", timeBox);
+      const radios = whenBox.querySelectorAll("input[name=when_mode]");
+      const syncWhen = () => {
+        const picked = whenBox.querySelector("input[name=when_mode]:checked");
+        const earlier = picked && picked.value === "earlier";
+        timeBox.classList.toggle("is-hidden", !earlier);
+        timeInput.disabled = !earlier;
+        timeInput.required = earlier;
+        if (earlier) {
+          timeInput.max = nowLocal();
+          if (!timeInput.value) timeInput.value = nowLocal();
+          timeBox.classList.add("slide");
+        }
+      };
+      radios.forEach((r) => r.addEventListener("change", syncWhen));
+      syncWhen();
     }
   }
 

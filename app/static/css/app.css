@@ -587,6 +587,18 @@ details.data-table[open] summary { border-bottom: 1px solid var(--line); }
   .reveal { opacity: 1; transform: none; }
   .stagger > *, .content, .auth-card, .alert, .hero-icon, .skeleton-screen { animation: none !important; }
 }
+/* ---------- Quick report: segmented choice, GPS status ---------- */
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); }
+.segmented label { position: relative; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border-radius: calc(var(--r) - 3px); font-weight: 600; color: var(--muted); transition: background .15s, color .15s, box-shadow .15s; }
+.segmented input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.segmented input:focus-visible + span { box-shadow: var(--ring); }
+.gps-status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.gps-status.ok { color: var(--ok); font-weight: 600; }
+.gps-status.bad { color: var(--bad); }
+.no-js .js-only { display: none; }
+
 @media print {
   .sidebar, .topbar, .submit-bar, .toasts, .progress { display: none !important; }
   .shell { display: block; }

@@ -36,7 +36,7 @@ from security import (
 )
 
 ICT = timezone(timedelta(hours=7))  # Cambodia time
-ASSET_VERSION = "2"  # bump after changing static/css or static/js so browsers fetch the new files
+ASSET_VERSION = "3"  # bump after changing static/css or static/js so browsers fetch the new files
 
 # Checked when the username does not exist, so a wrong username takes as long as a wrong password.
 DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
@@ -77,6 +77,13 @@ PEOPLE_HURT = {
 }
 QUICK_LIMIT = 3  # quick reports per IP address ...
 QUICK_WINDOW_MINUTES = 10  # ... in this many minutes (stops floods of fake reports)
+
+# Report status changes police/admin may make: current status -> {new status: button label}
+STATUS_ACTIONS = {
+    "REPORTED": {"CONFIRMED": "Confirm", "CLOSED": "Close"},
+    "CONFIRMED": {"CLOSED": "Close"},
+    "CLOSED": {"CONFIRMED": "Reopen"},
+}
 
 CAN_REPORT = {"REPORTER", "POLICE", "ADMIN"}
 CAN_SEE_ALL_REPORTS = {"POLICE", "ADMIN"}
@@ -609,16 +616,18 @@ def parse_quick_report(form, valid):
     report["latitude"] = to_float(form.get("latitude")) if form.get("latitude") else None
     report["longitude"] = to_float(form.get("longitude")) if form.get("longitude") else None
     if (report["latitude"] is None) != (report["longitude"] is None):
-        errors.append("Give both latitude and longitude, or use the button.")
+        errors.append("The GPS location was incomplete. Tap \"Use my location\" again.")
     if report["latitude"] is not None and not 9 <= report["latitude"] <= 15:
         errors.append("Latitude must be between 9 and 15 (Cambodia).")
     if report["longitude"] is not None and not 102 <= report["longitude"] <= 108:
         errors.append("Longitude must be between 102 and 108 (Cambodia).")
     report["location_note"] = form.get("location_note", "").strip()[:200] or None
     if report["latitude"] is None and not report["location_note"]:
-        errors.append("Share your GPS location or describe the place (a landmark, street or village).")
+        errors.append("Tap \"Use my location\" or describe the place (a landmark, street or village).")
 
-    if form.get("occurred_at"):
+    if form.get("when_mode") == "earlier" and not form.get("occurred_at"):
+        errors.append("Choose the date and time, or pick \"Right now\".")
+    elif form.get("when_mode") != "now" and form.get("occurred_at"):
         try:
             occurred = datetime.strptime(form["occurred_at"], "%Y-%m-%dT%H:%M").replace(tzinfo=ICT)
             if occurred > datetime.now(ICT) + timedelta(minutes=5):
@@ -669,8 +678,11 @@ def save_report(con, report, user):
         hour = report["occurred_at"].hour
         accident_id = con.run(
             "INSERT INTO accidents(occurred_at, district_id, road_id, latitude, longitude, main_cause, weather, "
-            "light_condition, status, reporter_id, reported_by_user_id) VALUES (:occurred, :district, :road, :lat, "
-            ":lon, :cause, :weather, :light, 'REPORTED', :reporter, :uid) RETURNING accident_id",
+            # LEAST(..., NOW()): the PC clock can run slightly ahead of the database clock, and the
+            # table requires occurred_at <= created_at, so never store a time after the database's now.
+            "light_condition, status, reporter_id, reported_by_user_id) "
+            "VALUES (LEAST(CAST(:occurred AS TIMESTAMPTZ), NOW()), :district, :road, :lat, :lon, :cause, :weather, "
+            ":light, 'REPORTED', :reporter, :uid) RETURNING accident_id",
             occurred=report["occurred_at"],
             district=report["district_id"],
             road=report["road_id"],
@@ -886,8 +898,37 @@ def accident_detail(accident_id):
             victims = [v for v in victims if v["hospital_id"] == g.user["hospital_id"]]
     accident["occurred_at"] = accident["occurred_at"].astimezone(ICT)
     return render_template(
-        "accident.html", a=accident, vehicles=vehicles, victims=victims, full_view=full_view, people_hurt=PEOPLE_HURT
+        "accident.html",
+        a=accident,
+        vehicles=vehicles,
+        victims=victims,
+        full_view=full_view,
+        people_hurt=PEOPLE_HURT,
+        next_status=STATUS_ACTIONS.get(accident["status"], {}) if role in CAN_SEE_ALL_REPORTS else {},
     )
+
+
+@app.post("/accident/<int:accident_id>/status")
+@login_required(*CAN_SEE_ALL_REPORTS)
+def change_accident_status(accident_id):
+    """Police and admin move a report along: REPORTED -> CONFIRMED -> CLOSED (or reopen)."""
+    new_status = request.form.get("status", "")
+    con = db()
+    found = con.run("SELECT status FROM accidents WHERE accident_id = :a", a=accident_id)
+    if not found:
+        abort(404)
+    old_status = found[0][0]
+    if new_status not in STATUS_ACTIONS.get(old_status, {}):
+        abort(400, f"A {old_status.lower()} report cannot be changed to {new_status.lower() or 'that'}.")
+    con.run(
+        "UPDATE accidents SET status = :s, updated_at = NOW() WHERE accident_id = :a AND status = :old",
+        s=new_status,
+        a=accident_id,
+        old=old_status,
+    )
+    audit(g.user["username"], "REPORT_STATUS", f"accident {accident_id}: {old_status} -> {new_status}")
+    flash(f"Report #{accident_id} is now {new_status.lower()}.")
+    return redirect(url_for("accident_detail", accident_id=accident_id))
 
 
 # ---------- Hospital ----------
